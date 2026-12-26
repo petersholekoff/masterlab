@@ -60,6 +60,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id, created_at DESC);
 `);
 
+// Shared guest workspace (id = 0) for anonymous testing without an account.
+db.prepare(`
+  INSERT OR IGNORE INTO users (id, email, name, password_hash, lang, created_at)
+  VALUES (0, 'guest@local', 'Гост', '!', 'bg', ?)
+`).run(new Date().toISOString());
+
 const PROJECT_FIELDS = new Set([
   'title', 'ref_name', 'ref_path', 'meta_json', 'preset', 'mode', 'status', 'stage',
   'error', 'analysis_json', 'ref_analysis_json', 'auto_params_json', 'params_json',

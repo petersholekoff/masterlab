@@ -63,8 +63,13 @@ export function authMiddleware(req, _res, next) {
   next();
 }
 
+// Anonymous access: without a logged-in user, requests act as the shared guest
+// workspace (user id 0). Set MASTERLAB_GUEST=0 to require login again.
 export function requireAuth(req, res, next) {
-  if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+  if (!req.user) {
+    if (process.env.MASTERLAB_GUEST === '0') return res.status(401).json({ error: 'unauthorized' });
+    req.user = { id: 0, email: '', name: 'Гост', lang: 'bg', guest: true };
+  }
   next();
 }
 

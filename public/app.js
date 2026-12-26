@@ -46,6 +46,7 @@ const I18N = {
     s2t: 'MasterLab анализира и мастерира', s2d: 'Измерва LUFS, true peak, LRA, честотните ленти и стереото, после пуска веригата: тон корекция, EQ, компресия, лимитер.',
     s3t: 'Слушай, настрой, свали', s3d: 'Сравни A/B, коригирай настройките и свали WAV 24-бит + MP3 320. Всичко е запазено в проекта ти.',
     studioSub: 'Качи песен или продължи с някой от проектите си.',
+    guestMode: 'Гост режим',
     greeting: 'Здравей',
     newProject: 'Нов проект', titleLabel: 'Заглавие (по избор)', titlePh: 'Име на песента',
     dropMain: 'Пусни MP3 или WAV тук', dropMainSub: 'или кликни, за да избереш файл',
@@ -125,6 +126,7 @@ const I18N = {
     s2t: 'MasterLab analyses and masters', s2d: 'It measures LUFS, true peak, LRA, frequency bands and stereo, then runs the chain: tone matching, EQ, compression, limiter.',
     s3t: 'Listen, tweak, download', s3d: 'Compare A/B, adjust the controls and download 24-bit WAV + MP3 320. Everything is saved in your project.',
     studioSub: 'Upload a song or continue with one of your projects.',
+    guestMode: 'Guest mode',
     greeting: 'Hello',
     newProject: 'New project', titleLabel: 'Title (optional)', titlePh: 'Song name',
     dropMain: 'Drop MP3 or WAV here', dropMainSub: 'or click to choose a file',
@@ -328,7 +330,7 @@ function setUser(user) {
 function updateStudioGreeting() {
   const g = $('#studioGreeting');
   if (!g) return;
-  if (!state.user) { g.textContent = t('navStudio'); return; }
+  if (!state.user) { g.textContent = t('guestMode'); return; }
   const who = state.user.name || state.user.email.split('@')[0];
   g.textContent = `${t('greeting')}, ${who}`;
 }
@@ -392,10 +394,10 @@ function showLanding() {
 }
 
 function showStudio(scroll = true) {
-  if (!state.user) { openAuth('login'); return; }
   $('#landing').classList.add('hidden');
   $('#studio').classList.remove('hidden');
   updateStudioGreeting();
+  loadProjects();
   if (scroll) $('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -471,7 +473,7 @@ function setRefFile(file) {
 
 function updateUploadBtn() {
   const btn = $('#uploadBtn');
-  btn.disabled = !state.user || !state.upload.file || state.upload.uploading;
+  btn.disabled = !state.upload.file || state.upload.uploading;
   if (state.upload.uploading) btn.textContent = `${t('uploading')}…`;
   else btn.textContent = t('uploadBtn');
 }
@@ -503,7 +505,6 @@ function wireDropzone(zoneSel, inputSel, onFile, clearSel) {
 }
 
 function uploadProject() {
-  if (!state.user) { openAuth('login'); return; }
   if (!state.upload.file || state.upload.uploading) return;
   const fd = new FormData();
   fd.append('title', $('#upTitle').value.trim());
@@ -558,7 +559,6 @@ function uploadProject() {
 
 // ---------------------------------------------------------------- projects list
 async function loadProjects() {
-  if (!state.user) return;
   try {
     const data = await api('/api/projects');
     state.projects = data.projects || [];
@@ -1249,7 +1249,8 @@ function wireEvents() {
   $('#registerBtn').addEventListener('click', () => openAuth('register'));
   $('#logoutBtn').addEventListener('click', logout);
   $('#heroCta').addEventListener('click', () => {
-    if (state.user) { showStudio(); $('#dropMain').focus(); } else openAuth('register');
+    showStudio();
+    setTimeout(() => $('#dropMain').focus({ preventScroll: true }), 350);
   });
   $('#brandLink').addEventListener('click', (e) => { e.preventDefault(); if (state.user) { showLanding(); window.scrollTo({ top: 0, behavior: 'smooth' }); } else goSection('top'); });
   $('#navStudio').addEventListener('click', (e) => { e.preventDefault(); showStudio(); });
