@@ -1,121 +1,121 @@
 # MasterLab
 
-Платформа за мастеринг на песни (MP3 / WAV / FLAC / M4A / AAC / OGG / AIFF) изцяло на собствен сървър.
-Качваш песен → MasterLab анализира честотите, силата, динамиката и стереото → автоматично мастерира
-(или мачва по референтна песен) → слушаш A/B → настройваш на ръка → сваляш **WAV 24-бит** и **MP3 320 kbps**.
+A self-hosted song mastering platform for MP3 / WAV / FLAC / M4A / AAC / OGG / AIFF files.
+Upload a song → MasterLab analyses tone, loudness, dynamics and stereo image → masters it automatically
+(or matches it to a reference track) → compare A/B → fine-tune by hand → download **24-bit WAV** and **320 kbps MP3**.
 
-Всичко е на български и английски (превключвател `BG / EN` в горния десен ъгъл).
+The interface is available in Bulgarian and English (use the `BG / EN` switch in the top-right corner).
 
-## Възможности
+## Features
 
-- **Автоматичен мастеринг** — 1/3-октавна тон корекция спрямо вградена целева крива, трилентов EQ, компресия, лимитер, цел по LUFS.
-- **Мач по референция** — качваш референтна песен и MasterLab доближава тоналния баланс (29 ленти от 25 Hz до 16 kHz), силата (LUFS), динамиката (LRA), тавана на върховете и стерео ширината до нейните.
-- **Ръчни контроли** — целева сила, таван на върховете (true peak), ниски / средни / високи, компресия, стерео ширина, топлина (сатурация), sub филтър.
-- **A/B плейър** — оригиналът и мастерът вървят синхронно; превключваш с бутоните или с клавишите `A` / `B` (интервал за пускане/пауза).
-- **Проекти и история** — списък с проекти, повторно мастериране с нови настройки, изтриване.
-- **Анонимен режим** — работи веднага без регистрация (обща гостуваща работна папка); профилите са по избор. За да задължиш вход, пусни с `MASTERLAB_GUEST=0`.
-- **Готови файлове** — `WAV pcm_s24le` (запазва sample rate-а на източника) + `MP3 320 kbps`; оригиналът никога не се променя.
-- **Два езика** — български и английски интерфейс.
+- **Automatic mastering** — 1/3-octave tonal correction against a built-in target curve, 3-band EQ, compression, limiting and a LUFS target.
+- **Reference matching** — upload a reference song and MasterLab moves the tonal balance (29 bands from 25 Hz to 16 kHz), loudness (LUFS), dynamics (LRA), true-peak ceiling and stereo width toward it.
+- **Manual controls** — target loudness, true-peak ceiling, lows / mids / highs, compression, stereo width, warmth (saturation), sub filter.
+- **A/B player** — the original and the master play in sync; switch with the buttons or the `A` / `B` keys (`Space` for play/pause).
+- **Projects & history** — project list, re-master with new settings, delete.
+- **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
+- **Ready-to-publish files** — `WAV pcm_s24le` (keeps the source sample rate) + `MP3 320 kbps`; the original is never modified.
+- **Two languages** — Bulgarian and English interface.
 
-## Бърз старт
+## Quick start
 
-Изисквания: **Node.js 22+** (използва вградения `node:sqlite`) и **ffmpeg / ffprobe** в PATH.
+Requirements: **Node.js 22+** (uses the built-in `node:sqlite`) and **ffmpeg / ffprobe** in `PATH`.
 
 ```bash
 git clone https://github.com/petersholekoff/masterlab.git
 cd masterlab
 npm install
 npm start
-# отвори http://localhost:3000
+# open http://localhost:3000
 ```
 
-Натисни „Качи песен“ (не е нужна регистрация), качи песен и изчакай анализа и мастерирането (обикновено 15–35 секунди за 3–4-минутна песен).
+Click “Upload a song” (no registration needed), pick a file and wait for the analysis and mastering to finish (usually 15–35 seconds for a 3–4 minute song).
 
-По подразбиране сървърът слуша на `0.0.0.0:3000` (достъпен и от телефон в локалната мрежа).
-Данните (SQLite база, качени файлове, мастери) се пазят в `data/` (в `.gitignore`).
+By default the server listens on `0.0.0.0:3000` (also reachable from a phone on the local network).
+Data (SQLite database, uploaded files, masters) is stored in `data/` (git-ignored).
 
 ```bash
-npm run dev        # автоматичен рестарт при промяна на код
-npm run calibrate -- ./masters   # преизчислява целевата тон крива от папка с готови мастери
+npm run dev        # restart automatically on code changes
+npm run calibrate -- ./masters   # recalculate the tonal target curve from a folder of finished masters
 ```
 
-## Как работи мастерингът
+## How the mastering works
 
-1. **Анализ на източника** (`src/audio/analyze.js`)
-   - `ffmpeg ebur128=peak=true` + `astats` → Integrated LUFS, LRA, True Peak, RMS.
-   - Декодиране до PCM и собствен FFT (8192, Hann, 50% overlap, гейт на тишината) → дълготраен спектър в 29 1/3-октавни ленти (25 Hz … 16 kHz).
-   - Стерео статистики: корелация, mid/side съотношение (S/M dB), моно ли е източникът.
-2. **Изчисляване на параметрите** (`src/audio/params.js`)
-   - *Авто*: тон крива = 0.8 × (целева крива − спектър на източника), ограничена до ±4 dB; компресия според LRA; сила и таван според избрания пресет.
-     Вградената целева крива е калибрирана от 19 готови мастера (`scripts/calibrate-target.mjs`).
-   - *По референция*: тон крива = спектър(референция) − спектър(източник) (до ±12 dB), target LUFS и ceiling от референцията, ширина от разликата в S/M, компресия от разликата в LRA.
-3. **Верига за обработка** (`buildPreChain` в `params.js`)
-   `highpass → firequalizer (тон крива, zero-phase FIR, 50 ms delay, компенсиран до точна дължина) → bass / equalizer / treble → [сатурация: volume drive → asoftclip tanh → компенсация] → acompressor → extrastereo (ширина)`
-4. **Сила и лимитер** (`src/audio/render.js`)
-   Предмастерът се записва като float WAV, измерва се, добавя се точното усилване до целевите LUFS и се пуска `alimiter` (lookahead 5 ms, latency компенсация).
-   Резултатът се измерва отново и при нужда усилването/маржът се коригират итеративно (до 6 опита), докато LUFS е в рамките на ±0.2 LU, а true peak ≤ тавана.
-5. **Експорт**: WAV 24-бит + MP3 320 kbps (libmp3lame), финален анализ за графиката и статистиките.
+1. **Source analysis** (`src/audio/analyze.js`)
+   - `ffmpeg ebur128=peak=true` + `astats` → integrated LUFS, LRA, true peak, RMS.
+   - Decoding to PCM and an in-house FFT (8192, Hann, 50% overlap, silence gate) → long-term spectrum in 29 1/3-octave bands (25 Hz … 16 kHz).
+   - Stereo statistics: correlation, mid/side ratio (S/M dB), whether the source is mono.
+2. **Parameter calculation** (`src/audio/params.js`)
+   - *Auto*: tonal curve = 0.8 × (target curve − source spectrum), clamped to ±4 dB; compression from LRA; loudness and ceiling from the selected preset.
+     The built-in target curve is calibrated from 19 finished masters (`scripts/calibrate-target.mjs`).
+   - *Reference*: tonal curve = spectrum(reference) − spectrum(source) (up to ±12 dB), target LUFS and ceiling from the reference, width from the S/M difference, compression from the LRA difference.
+3. **Processing chain** (`buildPreChain` in `params.js`)
+   `highpass → firequalizer (tonal curve, zero-phase FIR, 50 ms delay, compensated to exact length) → bass / equalizer / treble → [saturation: volume drive → asoftclip tanh → compensation] → acompressor → extrastereo (width)`
+4. **Loudness and limiting** (`src/audio/render.js`)
+   The pre-master is written as float WAV, measured, the exact gain to the target LUFS is applied and `alimiter` runs (5 ms lookahead, latency compensation).
+   The result is measured again and gain/margin are corrected iteratively (up to 6 attempts) until LUFS is within ±0.2 LU and true peak ≤ ceiling.
+5. **Export**: 24-bit WAV + 320 kbps MP3 (libmp3lame), plus a final analysis for the chart and statistics.
 
-### Пресети
+### Presets
 
-| Пресет | Целева сила | Таван (dBTP) | За какво |
+| Preset | Target loudness | Ceiling (dBTP) | Best for |
 |---|---|---|---|
-| Плътен (по подразбиране) | −10 LUFS | −0.1 | плътен, силен master |
-| Стрийминг | −14 LUFS | −1.0 | Spotify / YouTube / Apple Music |
-| Клуб | −8.5 LUFS | 0.0 | максимално силно и агресивно |
-| Динамичен | −16 LUFS | −1.0 | повече дъх и динамика |
+| Dense (default) | −10 LUFS | −0.1 | a full, loud master |
+| Streaming | −14 LUFS | −1.0 | Spotify / YouTube / Apple Music |
+| Club | −8.5 LUFS | 0.0 | maximum loudness and punch |
+| Dynamic | −16 LUFS | −1.0 | more breathing room and dynamics |
 
-## Структура
+## Project structure
 
 ```
 masterlab/
 ├── src/
-│   ├── server.js          # Express API + статични файлове
-│   ├── jobs.js            # опашка (1 задача наведнъж), етапи, възстановяване след рестарт
-│   ├── db.js              # node:sqlite схема и заявки
-│   ├── auth.js            # scrypt пароли, сесии в HttpOnly cookie
+│   ├── server.js          # Express API + static files
+│   ├── jobs.js            # queue (one job at a time), stages, recovery after restart
+│   ├── db.js              # node:sqlite schema and queries
+│   ├── auth.js            # scrypt passwords, HttpOnly cookie sessions
 │   └── audio/
-│       ├── analyze.js     # ffprobe, ebur128/astats, FFT спектър, стерео статистики
-│       ├── fft.js         # радикс-2 FFT
-│       ├── params.js      # пресети, авто/референтни параметри, ffmpeg филтри
-│       └── render.js      # рендиране, лимитер, MP3, финални измервания
-├── public/                # index.html, styles.css, app.js (vanilla JS, без build)
+│       ├── analyze.js     # ffprobe, ebur128/astats, FFT spectrum, stereo statistics
+│       ├── fft.js         # radix-2 FFT
+│       ├── params.js      # presets, auto/reference parameters, ffmpeg filters
+│       └── render.js      # rendering, limiter, MP3, final measurements
+├── public/                # index.html, styles.css, app.js (vanilla JS, no build step)
 ├── scripts/calibrate-target.mjs
-└── data/                  # app.db, uploads/, refs/, masters/ (създава се автоматично)
+└── data/                  # app.db, uploads/, refs/, masters/ (created automatically)
 ```
 
-## API (накратко)
+## API overview
 
-| Метод | Път | Описание |
+| Method | Path | Description |
 |---|---|---|
-| POST | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` | регистрация / вход / изход |
-| GET | `/api/auth/me`, `/api/config`, `/api/health` | текущ потребител, пресети и лимити, състояние |
-| GET | `/api/projects` | списък с проектите на потребителя |
-| POST | `/api/projects` | `multipart/form-data`: `file`, `reference` (по избор), `title`, `preset` |
-| GET | `/api/projects/:id` | пълен проект: анализ, референция, параметри, мастер, файлове |
-| POST | `/api/projects/:id/render` | ново мастериране с параметри (JSON) |
-| DELETE | `/api/projects/:id` | изтриване на проект и файловете му |
-| GET | `/api/projects/:id/audio/original` · `reference` · `master` · `master.mp3` · `master.wav` | аудио с Range поддръжка; `?download=1` за сваляне |
+| POST | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` | sign up / log in / log out |
+| GET | `/api/auth/me`, `/api/config`, `/api/health` | current user, presets and limits, status |
+| GET | `/api/projects` | list the user's projects |
+| POST | `/api/projects` | `multipart/form-data`: `file`, `reference` (optional), `title`, `preset` |
+| GET | `/api/projects/:id` | full project: analysis, reference, parameters, master, files |
+| POST | `/api/projects/:id/render` | re-master with new parameters (JSON) |
+| DELETE | `/api/projects/:id` | delete a project and its files |
+| GET | `/api/projects/:id/audio/original` · `reference` · `master` · `master.mp3` · `master.wav` | audio with Range support; `?download=1` to download |
 
-## Настройки (environment)
+## Environment variables
 
-| Променлива | По подразбиране | Значение |
+| Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `3000` | порт |
-| `HOST` | `0.0.0.0` | адрес за слушане (`127.0.0.1` за само локален достъп) |
-| `MASTERLAB_DATA` | `./data` | папка за базата и файловете |
-| `MAX_UPLOAD_MB` | `300` | максимален размер на файл |
-| `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | път до ffmpeg инструментите |
-| `MASTERLAB_GUEST` | `1` | `0` изисква вход за всички действия; иначе гост режимът е включен |
+| `PORT` | `3000` | port |
+| `HOST` | `0.0.0.0` | listen address (use `127.0.0.1` for local-only access) |
+| `MASTERLAB_DATA` | `./data` | folder for the database and files |
+| `MAX_UPLOAD_MB` | `300` | maximum file size |
+| `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | path to the ffmpeg tools |
+| `MASTERLAB_GUEST` | `1` | `0` requires login for all actions; otherwise guest mode is enabled |
 
-## Ограничения и идеи за следващи версии
+## Limitations and roadmap ideas
 
-- Обработката е последователна (една задача наведнъж) — при много потребители може да се добави опашка с паралелност.
-- Няма плащания, лимити на кредити или имейл потвърждение.
-- A/B сравнението в браузъра ползва MP3 320 на мастера; WAV файлът е за сваляне.
-- Възможни разширения: прикачване на референция към вече качен проект, waveform изглед, batch мастеринг, публичен линк за споделяне, интеграция с GitHub/Pages сайт, systemd услуга и reverse proxy.
-- Сигурност: за публичен достъп сложи HTTPS reverse proxy (nginx/Caddy) и ограничи честотата на регистрациите.
+- Processing is sequential (one job at a time) — a concurrent queue can be added for more users.
+- No payments, credit limits or email verification.
+- In-browser A/B uses the master's MP3 320; the WAV file is for download.
+- Possible extensions: attach a reference to an existing project, waveform view, batch mastering, public share links, systemd unit and reverse proxy setup.
+- Security: for public deployments put an HTTPS reverse proxy (nginx/Caddy) in front and rate-limit registrations.
 
-## Лиценз
+## License
 
 MIT
