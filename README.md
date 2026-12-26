@@ -22,7 +22,8 @@
 Изисквания: **Node.js 22+** (използва вградения `node:sqlite`) и **ffmpeg / ffprobe** в PATH.
 
 ```bash
-cd /home/john-stalker/projects/masterlab
+git clone https://github.com/petersholekoff/masterlab.git
+cd masterlab
 npm install
 npm start
 # отвори http://localhost:3000
@@ -35,7 +36,7 @@ npm start
 
 ```bash
 npm run dev        # автоматичен рестарт при промяна на код
-npm run calibrate -- /път/до/папка/с/мастери   # преизчислява целевата тон крива от готови мастери
+npm run calibrate -- ./masters   # преизчислява целевата тон крива от папка с готови мастери
 ```
 
 ## Как работи мастерингът
@@ -59,7 +60,7 @@ npm run calibrate -- /път/до/папка/с/мастери   # преизч�
 
 | Пресет | Целева сила | Таван (dBTP) | За какво |
 |---|---|---|---|
-| Плътен (по подразбиране) | −10 LUFS | −0.1 | като готовите ти мастери |
+| Плътен (по подразбиране) | −10 LUFS | −0.1 | плътен, силен master |
 | Стрийминг | −14 LUFS | −1.0 | Spotify / YouTube / Apple Music |
 | Клуб | −8.5 LUFS | 0.0 | максимално силно и агресивно |
 | Динамичен | −16 LUFS | −1.0 | повече дъх и динамика |
