@@ -1,0 +1,1312 @@
+// MasterLab — front-end (vanilla ES module, no build step)
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'html') node.innerHTML = v;
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+    else if (k === 'dataset') Object.assign(node.dataset, v);
+    else node.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat(4)) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+// ---------------------------------------------------------------- i18n
+const I18N = {
+  bg: {
+    navFeatures: 'Възможности', navHow: 'Как работи', navStudio: 'Студио',
+    login: 'Вход', register: 'Регистрация', logout: 'Изход',
+    heroBadge: 'Мастеринг студио в браузъра',
+    heroTitle1: 'Мастеринг на песните ти', heroTitle2: 'за минути, не за дни.',
+    heroSub: 'Качи MP3 или WAV. MasterLab анализира честотите, силата и динамиката, прилага еквалайзер, компресия и лимитер и ти връща готов master във WAV 24-бит и MP3 320 kbps. Или посочи референтна песен и ще доближи звука до нея.',
+    heroCta: 'Качи песен', heroCta2: 'Виж как работи',
+    heroNote: 'MP3 · WAV · FLAC · M4A · OGG · AIFF — до 300 MB на файл',
+    featuresTitle: 'Какво прави MasterLab',
+    featuresSub: 'Всичко необходимо, за да звучи песента ти завършена — без скъп софтуер и без да чакаш.',
+    f1t: 'Автоматичен мастеринг',
+    f1d: 'Анализира честотния баланс, силата и динамиката на микса и прилага внимателен еквалайзер, компресия и лимитер.',
+    f2t: 'Мач по референция',
+    f2d: 'Качи референтна песен и MasterLab доближава тоналния баланс, силата, динамиката и стерео ширината до нейния звук.',
+    f3t: 'Ръчен контрол и A/B',
+    f3d: 'Настрой ниски, средни, високи, компресия, ширина и топлина. Слушай оригинала и мастера синхронно един до друг.',
+    f4t: 'Готови за качване файлове',
+    f4d: 'WAV 24-бит и MP3 320 kbps. Оригиналът остава непокътнат, а всеки проект пази историята на настройките.',
+    howTitle: 'Как работи',
+    s1t: 'Качи песента', s1d: 'MP3, WAV или FLAC. По желание добави референтна песен, чийто звук харесваш.',
+    s2t: 'MasterLab анализира и мастерира', s2d: 'Измерва LUFS, true peak, LRA, честотните ленти и стереото, после пуска веригата: тон корекция, EQ, компресия, лимитер.',
+    s3t: 'Слушай, настрой, свали', s3d: 'Сравни A/B, коригирай настройките и свали WAV 24-бит + MP3 320. Всичко е запазено в проекта ти.',
+    studioSub: 'Качи песен или продължи с някой от проектите си.',
+    greeting: 'Здравей',
+    newProject: 'Нов проект', titleLabel: 'Заглавие (по избор)', titlePh: 'Име на песента',
+    dropMain: 'Пусни MP3 или WAV тук', dropMainSub: 'или кликни, за да избереш файл',
+    dropRef: 'Референтна песен (по избор)', dropRefSub: 'MasterLab ще доближи звука до нея',
+    presetLabel: 'Настройка', uploadBtn: 'Мастерирай', uploading: 'Качване',
+    uploadNote: 'Приемаме MP3, WAV, FLAC, M4A, AAC, OGG, AIFF. Максимум {mb} MB.',
+    projectsTitle: 'Проектите ми', refresh: 'Обнови',
+    emptyProjects: 'Още няма проекти. Качи първата си песен!',
+    back: '← Назад', delete: 'Изтрий',
+    confirmDelete: 'Да изтрия ли „{title}“?',
+    original: 'Оригинал', master: 'Мастер',
+    abHint: 'Слушай двата варианта на една и съща позиция и превключвай с A / B по време на пускане.',
+    toneTitle: 'Тонален баланс', legendSource: 'Оригинал', legendMaster: 'Мастер', legendTarget: 'Цел',
+    dlWav: 'Свали WAV 24-bit', dlMp3: 'Свали MP3 320', dlOrig: 'Свали оригинала',
+    controlsTitle: 'Настройки на мастеринга',
+    renderBtn: 'Мастерирай отново', rendering: 'Мастерира…', autoBtn: 'Авто настройки',
+    footerNote: 'мастеринг на песни — локална платформа',
+    name: 'Име (по избор)', email: 'Имейл', password: 'Парола',
+    authNote: 'Данните ти остават на този сървър. Паролата е защитена с scrypt.',
+    authLoginTitle: 'Вход в MasterLab', authRegisterTitle: 'Нов профил в MasterLab',
+    authLoginSubmit: 'Влез', authRegisterSubmit: 'Регистрирай се',
+    authNeedAccount: 'Още нямаш профил? Регистрирай се.', authHaveAccount: 'Имаш профил? Влез.',
+    modeAuto: 'Авто', modeRef: 'По референция', refUsing: 'реф: {name}',
+    st_queued: 'В опашката…', st_analyze: 'Анализ на песента…', st_prepare: 'Подготовка…',
+    st_eq: 'Еквалайзер и компресия…', st_limit: 'Лимитер и сила…', st_mp3: 'Запис на MP3…',
+    st_measure: 'Финален анализ…', st_done: 'Готово', st_error: 'Грешка', st_processing: 'Обработва се…',
+    statLufs: 'Сила', statPeak: 'True Peak', statLra: 'Динамика (LRA)', statStereo: 'Стерео (S/M)', statFormat: 'Изходни файлове',
+    inputShort: 'вход', targetShort: 'цел', ceilingShort: 'таван',
+    mono: 'моно', stereo: 'стерео', monoSource: 'източникът е моно',
+    p_targetLufs: 'Целева сила (LUFS)', p_ceiling: 'Таван на върховете (dBTP)',
+    p_low: 'Ниски (100 Hz)', p_mid: 'Средни (1 kHz)', p_high: 'Високи (10 kHz)',
+    p_compress: 'Компресия', p_width: 'Стерео ширина', p_warmth: 'Топлина (сатурация)', p_highpass: 'Sub филтър (high-pass)',
+    h_targetLufs: '−14 LUFS е стрийминг стандарт, −10 е плътен master, −8 е клуб.',
+    h_ceiling: '−1.0 dBTP пази от изкривяване; 0 е максимално силно.',
+    h_low: 'Рафт около 100 Hz: повече тяга или по-чист микс.',
+    h_mid: 'Канал около 1 kHz: присъствие или назад.',
+    h_high: 'Рафт около 10 kHz: въздух и блясък.',
+    h_compress: 'Повече компресия = по-плътен и равен звук, по-малко динамика.',
+    h_width: '100% е без промяна; над 100% разширява стереото.',
+    h_warmth: 'Леко омекотява върховете и добавя хармоници.',
+    h_highpass: 'Реже ниските под избраната честота. 0 = изключен.',
+    widthMonoHint: 'Източникът е моно — ширината не се прилага.',
+    off: 'Изкл.',
+    unitDb: 'dB', unitPct: '%', unitHz: 'Hz',
+    err_invalid_email: 'Невалиден имейл адрес.', err_weak_password: 'Паролата трябва да е поне 6 знака.',
+    err_email_taken: 'Вече има профил с този имейл.', err_invalid_credentials: 'Грешен имейл или парола.',
+    err_unauthorized: 'Влез в профила си, за да продължиш.', err_not_found: 'Проектът не е намерен.',
+    err_busy: 'В момента се обработва — изчакай малко.', err_file_too_large: 'Файлът е по-голям от {mb} MB.',
+    err_bad_type: 'Неподдържан формат на файла.', err_bad_audio: 'Файлът не можа да бъде прочетен като аудио.',
+    err_bad_duration: 'Песента трябва да е между 1 секунда и 30 минути.', err_bad_reference: 'Референтният файл не можа да бъде прочетен.',
+    err_not_ready: 'Още не е готово.', err_upload: 'Качването не успя.', err_server: 'Сървърна грешка. Опитай пак.',
+    err_network: 'Няма връзка със сървъра.', err_file_missing: 'Файлът липсва на сървъра.', err_bad_upload: 'Нещо не е наред с качването.',
+    msg_uploaded: 'Качено! Мастерирането започна…', msg_deleted: 'Проектът е изтрит.', msg_auto: 'Заредени са авто настройките. Натисни „Мастерирай отново“.',
+    msg_loginFirst: 'Влез или се регистрирай, за да качваш песни.', msg_renderQueued: 'Мастерирането започна…',
+    msg_welcome: 'Добре дошъл в MasterLab!', msg_loggedOut: 'Излезе от профила си.',
+  },
+  en: {
+    navFeatures: 'Features', navHow: 'How it works', navStudio: 'Studio',
+    login: 'Log in', register: 'Sign up', logout: 'Log out',
+    heroBadge: 'Mastering studio in your browser',
+    heroTitle1: 'Master your songs', heroTitle2: 'in minutes, not days.',
+    heroSub: 'Upload an MP3 or WAV. MasterLab analyses the tone, loudness and dynamics, applies EQ, compression and limiting, and gives you a finished master in 24-bit WAV and 320 kbps MP3. Or pick a reference track and it will move the sound toward it.',
+    heroCta: 'Upload a song', heroCta2: 'See how it works',
+    heroNote: 'MP3 · WAV · FLAC · M4A · OGG · AIFF — up to 300 MB per file',
+    featuresTitle: 'What MasterLab does',
+    featuresSub: 'Everything you need to make your song sound finished — without expensive software or waiting.',
+    f1t: 'Automatic mastering',
+    f1d: 'Analyses the tonal balance, loudness and dynamics of your mix and applies careful EQ, compression and limiting.',
+    f2t: 'Reference matching',
+    f2d: 'Upload a reference song and MasterLab moves the tonal balance, loudness, dynamics and stereo width toward its sound.',
+    f3t: 'Manual control & A/B',
+    f3d: 'Adjust lows, mids, highs, compression, width and warmth. Hear the original and the master in sync, side by side.',
+    f4t: 'Ready-to-publish files',
+    f4d: '24-bit WAV and 320 kbps MP3. The original stays untouched and every project keeps its settings.',
+    howTitle: 'How it works',
+    s1t: 'Upload the song', s1d: 'MP3, WAV or FLAC. Optionally add a reference track whose sound you like.',
+    s2t: 'MasterLab analyses and masters', s2d: 'It measures LUFS, true peak, LRA, frequency bands and stereo, then runs the chain: tone matching, EQ, compression, limiter.',
+    s3t: 'Listen, tweak, download', s3d: 'Compare A/B, adjust the controls and download 24-bit WAV + MP3 320. Everything is saved in your project.',
+    studioSub: 'Upload a song or continue with one of your projects.',
+    greeting: 'Hello',
+    newProject: 'New project', titleLabel: 'Title (optional)', titlePh: 'Song name',
+    dropMain: 'Drop MP3 or WAV here', dropMainSub: 'or click to choose a file',
+    dropRef: 'Reference song (optional)', dropRefSub: 'MasterLab will move the sound toward it',
+    presetLabel: 'Preset', uploadBtn: 'Master it', uploading: 'Uploading',
+    uploadNote: 'Accepts MP3, WAV, FLAC, M4A, AAC, OGG, AIFF. Up to {mb} MB.',
+    projectsTitle: 'My projects', refresh: 'Refresh',
+    emptyProjects: 'No projects yet. Upload your first song!',
+    back: '← Back', delete: 'Delete',
+    confirmDelete: 'Delete “{title}”?',
+    original: 'Original', master: 'Master',
+    abHint: 'Hear both versions from the same position and switch A / B while playing.',
+    toneTitle: 'Tonal balance', legendSource: 'Original', legendMaster: 'Master', legendTarget: 'Target',
+    dlWav: 'Download WAV 24-bit', dlMp3: 'Download MP3 320', dlOrig: 'Download original',
+    controlsTitle: 'Mastering controls',
+    renderBtn: 'Master again', rendering: 'Mastering…', autoBtn: 'Auto settings',
+    footerNote: 'song mastering — local platform',
+    name: 'Name (optional)', email: 'Email', password: 'Password',
+    authNote: 'Your data stays on this server. The password is protected with scrypt.',
+    authLoginTitle: 'Log in to MasterLab', authRegisterTitle: 'Create a MasterLab account',
+    authLoginSubmit: 'Log in', authRegisterSubmit: 'Sign up',
+    authNeedAccount: 'No account yet? Sign up.', authHaveAccount: 'Have an account? Log in.',
+    modeAuto: 'Auto', modeRef: 'Reference', refUsing: 'ref: {name}',
+    st_queued: 'Queued…', st_analyze: 'Analysing the song…', st_prepare: 'Preparing…',
+    st_eq: 'EQ and compression…', st_limit: 'Limiter and loudness…', st_mp3: 'Encoding MP3…',
+    st_measure: 'Final analysis…', st_done: 'Done', st_error: 'Error', st_processing: 'Processing…',
+    statLufs: 'Loudness', statPeak: 'True Peak', statLra: 'Dynamics (LRA)', statStereo: 'Stereo (S/M)', statFormat: 'Output files',
+    inputShort: 'in', targetShort: 'target', ceilingShort: 'ceiling',
+    mono: 'mono', stereo: 'stereo', monoSource: 'source is mono',
+    p_targetLufs: 'Target loudness (LUFS)', p_ceiling: 'True peak ceiling (dBTP)',
+    p_low: 'Lows (100 Hz)', p_mid: 'Mids (1 kHz)', p_high: 'Highs (10 kHz)',
+    p_compress: 'Compression', p_width: 'Stereo width', p_warmth: 'Warmth (saturation)', p_highpass: 'Sub filter (high-pass)',
+    h_targetLufs: '−14 LUFS is the streaming standard, −10 is a dense master, −8 is club level.',
+    h_ceiling: '−1.0 dBTP guards against clipping; 0 is maximum loudness.',
+    h_low: 'Shelf around 100 Hz: more weight or a cleaner mix.',
+    h_mid: 'Bell around 1 kHz: presence or pulled back.',
+    h_high: 'Shelf around 10 kHz: air and shine.',
+    h_compress: 'More compression = denser, more even sound, less dynamics.',
+    h_width: '100% is unchanged; above 100% widens the stereo image.',
+    h_warmth: 'Gently rounds peaks and adds harmonics.',
+    h_highpass: 'Cuts lows below the chosen frequency. 0 = off.',
+    widthMonoHint: 'Source is mono — width is not applied.',
+    off: 'Off',
+    unitDb: 'dB', unitPct: '%', unitHz: 'Hz',
+    err_invalid_email: 'Invalid email address.', err_weak_password: 'Password must be at least 6 characters.',
+    err_email_taken: 'An account with this email already exists.', err_invalid_credentials: 'Wrong email or password.',
+    err_unauthorized: 'Please log in to continue.', err_not_found: 'Project not found.',
+    err_busy: 'Currently processing — please wait a moment.', err_file_too_large: 'The file is larger than {mb} MB.',
+    err_bad_type: 'Unsupported file format.', err_bad_audio: 'The file could not be read as audio.',
+    err_bad_duration: 'The song must be between 1 second and 30 minutes.', err_bad_reference: 'The reference file could not be read.',
+    err_not_ready: 'Not ready yet.', err_upload: 'Upload failed.', err_server: 'Server error. Please try again.',
+    err_network: 'Cannot reach the server.', err_file_missing: 'The file is missing on the server.', err_bad_upload: 'Something is wrong with the upload.',
+    msg_uploaded: 'Uploaded! Mastering has started…', msg_deleted: 'Project deleted.', msg_auto: 'Auto settings loaded. Press “Master again”.',
+    msg_loginFirst: 'Log in or sign up to upload songs.', msg_renderQueued: 'Mastering has started…',
+    msg_welcome: 'Welcome to MasterLab!', msg_loggedOut: 'You have logged out.',
+  },
+};
+
+const state = {
+  lang: localStorage.getItem('ml_lang') === 'en' ? 'en' : 'bg',
+  user: null,
+  config: { presets: [], maxUploadMb: 300, formats: [] },
+  projects: [],
+  upload: { file: null, ref: null, uploading: false },
+  authMode: 'login',
+  editor: {
+    project: null,
+    params: null,
+    ab: 'orig',
+    pollTimer: null,
+    rafId: 0,
+    autoSwitched: false,
+    slidersBuilt: false,
+    version: 0,
+    origUrl: '',
+    masterUrl: '',
+  },
+};
+
+function t(key, vars) {
+  let s = I18N[state.lang]?.[key] ?? I18N.bg[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+  return s;
+}
+
+function presetName(p) { return state.lang === 'bg' ? p.nameBg : p.nameEn; }
+function presetHint(p) { return state.lang === 'bg' ? p.hintBg : p.hintEn; }
+
+function fmtDur(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function fmtBytes(b) {
+  if (!b) return '';
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(b / 1024))} KB`;
+}
+function fmtDate(iso) {
+  try {
+    return new Intl.DateTimeFormat(state.lang === 'bg' ? 'bg-BG' : 'en-GB', {
+      day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+    }).format(new Date(iso));
+  } catch { return ''; }
+}
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function errText(code, fallback) {
+  const key = `err_${code}`;
+  const msg = I18N[state.lang]?.[key] ?? I18N.bg[key];
+  return msg ? t(key, { mb: state.config.maxUploadMb }) : (fallback || code || t('err_server'));
+}
+
+// ---------------------------------------------------------------- toast
+let toastTimer = 0;
+function toast(message, kind = 'ok') {
+  const node = $('#toast');
+  node.textContent = message;
+  node.className = `toast${kind === 'err' ? ' err' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => node.classList.add('hidden'), 3800);
+}
+
+// ---------------------------------------------------------------- api
+async function api(path, opts = {}) {
+  const init = { ...opts, headers: { ...(opts.headers || {}) } };
+  if (init.body && !(init.body instanceof FormData)) {
+    init.headers['Content-Type'] = 'application/json';
+    if (typeof init.body !== 'string') init.body = JSON.stringify(init.body);
+  }
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    const e = new Error('network'); e.code = 'network'; throw e;
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* ignore */ }
+  if (!res.ok) {
+    const e = new Error(data?.error || 'server_error');
+    e.code = data?.error || 'server_error';
+    e.status = res.status;
+    if (res.status === 401 && state.user && !path.startsWith('/api/auth/')) {
+      onSessionExpired();
+    }
+    throw e;
+  }
+  return data;
+}
+
+function onSessionExpired() {
+  setUser(null);
+  showLanding();
+  openAuth('login');
+}
+
+// ---------------------------------------------------------------- language
+function applyI18n() {
+  document.documentElement.lang = state.lang;
+  document.title = state.lang === 'bg' ? 'MasterLab — мастеринг на песни онлайн' : 'MasterLab — online song mastering';
+  const desc = $('meta[name="description"]');
+  if (desc) {
+    desc.setAttribute('content', state.lang === 'bg'
+      ? 'MasterLab — платформа за автоматичен мастеринг на MP3 и WAV песни: анализ, еквалайзер, компресия, лимитер, мач по референция и A/B сравнение.'
+      : 'MasterLab — automatic mastering for MP3 and WAV songs: analysis, EQ, compression, limiter, reference matching and A/B comparison.');
+  }
+  for (const node of $$('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+  for (const node of $$('[data-i18n-ph]')) node.setAttribute('placeholder', t(node.dataset.i18nPh));
+  const note = $('[data-i18n="uploadNote"]');
+  if (note) note.textContent = t('uploadNote', { mb: state.config.maxUploadMb });
+  $('#langBtn').textContent = state.lang === 'bg' ? 'EN' : 'BG';
+  buildPresetSelect();
+  updateStudioGreeting();
+  if (state.editor.project) {
+    renderPresetChips();
+    syncSliders();
+    refreshEditor();
+  }
+  renderProjects();
+}
+
+function toggleLang() {
+  state.lang = state.lang === 'bg' ? 'en' : 'bg';
+  localStorage.setItem('ml_lang', state.lang);
+  applyI18n();
+}
+
+// ---------------------------------------------------------------- auth UI
+function setUser(user) {
+  state.user = user;
+  const logged = !!user;
+  $('#loginBtn').classList.toggle('hidden', logged);
+  $('#registerBtn').classList.toggle('hidden', logged);
+  $('#userBox').classList.toggle('hidden', !logged);
+  if (logged) {
+    $('#userEmail').textContent = user.name ? `${user.name} · ${user.email}` : user.email;
+    $('#userEmail').title = user.email;
+  }
+  updateStudioGreeting();
+}
+
+function updateStudioGreeting() {
+  const g = $('#studioGreeting');
+  if (!g) return;
+  if (!state.user) { g.textContent = t('navStudio'); return; }
+  const who = state.user.name || state.user.email.split('@')[0];
+  g.textContent = `${t('greeting')}, ${who}`;
+}
+
+function openAuth(mode = 'login') {
+  state.authMode = mode === 'register' ? 'register' : 'login';
+  const isReg = state.authMode === 'register';
+  $('#tabLogin').classList.toggle('active', !isReg);
+  $('#tabRegister').classList.toggle('active', isReg);
+  $('#authTitle').textContent = isReg ? t('authRegisterTitle') : t('authLoginTitle');
+  $('#authSubmit').textContent = isReg ? t('authRegisterSubmit') : t('authLoginSubmit');
+  $('#authNameField').style.display = isReg ? '' : 'none';
+  $('#authPassword').setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+  $('#authError').classList.add('hidden');
+  $('#authForm').reset();
+  $('#authModal').classList.remove('hidden');
+  setTimeout(() => $('#authEmail').focus(), 30);
+}
+function closeAuth() { $('#authModal').classList.add('hidden'); }
+
+async function onAuthSubmit(ev) {
+  ev.preventDefault();
+  const mode = state.authMode;
+  const email = $('#authEmail').value.trim();
+  const password = $('#authPassword').value;
+  const name = $('#authName').value.trim();
+  const errBox = $('#authError');
+  const showErr = (code) => { errBox.textContent = errText(code); errBox.classList.remove('hidden'); };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showErr('invalid_email');
+  if (password.length < 6) return showErr('weak_password');
+  const btn = $('#authSubmit');
+  btn.disabled = true;
+  try {
+    const data = await api(`/api/auth/${mode}`, { method: 'POST', body: { email, password, name } });
+    setUser(data.user);
+    closeAuth();
+    showStudio(false);
+    await loadProjects();
+    if (mode === 'register') toast(t('msg_welcome'));
+  } catch (e) {
+    showErr(e.code || 'server_error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logout() {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+  closeEditor(true);
+  setUser(null);
+  state.projects = [];
+  renderProjects();
+  showLanding();
+  toast(t('msg_loggedOut'));
+}
+
+// ---------------------------------------------------------------- navigation
+function showLanding() {
+  $('#landing').classList.remove('hidden');
+  $('#studio').classList.add('hidden');
+}
+
+function showStudio(scroll = true) {
+  if (!state.user) { openAuth('login'); return; }
+  $('#landing').classList.add('hidden');
+  $('#studio').classList.remove('hidden');
+  updateStudioGreeting();
+  if (scroll) $('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function goSection(id) {
+  showLanding();
+  const node = document.getElementById(id);
+  if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ---------------------------------------------------------------- presets / config
+function buildPresetSelect() {
+  const sel = $('#upPreset');
+  if (!sel) return;
+  const prev = sel.value;
+  sel.textContent = '';
+  for (const p of state.config.presets) {
+    sel.append(el('option', { value: p.id, text: `${presetName(p)} — ${presetHint(p)}` }));
+  }
+  sel.value = state.config.presets.some((p) => p.id === prev) ? prev : (state.config.presets[0]?.id || 'loud');
+}
+
+async function loadConfig() {
+  try {
+    const cfg = await api('/api/config');
+    state.config = { ...state.config, ...cfg };
+    buildPresetSelect();
+    const note = $('[data-i18n="uploadNote"]');
+    if (note) note.textContent = t('uploadNote', { mb: state.config.maxUploadMb });
+  } catch { /* defaults remain */ }
+}
+
+// ---------------------------------------------------------------- upload
+function fileExt(name) {
+  const i = String(name).lastIndexOf('.');
+  return i >= 0 ? String(name).slice(i).toLowerCase() : '';
+}
+
+function validateAudioFile(file, isRef = false) {
+  const formats = state.config.formats?.length ? state.config.formats : ['.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.aif', '.aiff'];
+  if (!formats.includes(fileExt(file.name))) { toast(t('err_bad_type'), 'err'); return false; }
+  if (file.size > state.config.maxUploadMb * 1024 * 1024) {
+    toast(t('err_file_too_large', { mb: state.config.maxUploadMb }), 'err'); return false;
+  }
+  if (isRef && file.size === 0) { toast(t('err_bad_reference'), 'err'); return false; }
+  return true;
+}
+
+function setMainFile(file) {
+  if (file && !validateAudioFile(file)) return;
+  state.upload.file = file || null;
+  const chosen = $('#fileChosen');
+  chosen.classList.toggle('hidden', !file);
+  if (file) $('#fileChosenName').textContent = file.name;
+  $('#dropMain').classList.toggle('has-file', !!file);
+  $('#fileInput').value = '';
+  if (file && !$('#upTitle').value.trim()) {
+    const base = file.name.replace(/\.[^.]+$/, '');
+    $('#upTitle').value = base.slice(0, 120);
+  }
+  updateUploadBtn();
+}
+
+function setRefFile(file) {
+  if (file && !validateAudioFile(file, true)) return;
+  state.upload.ref = file || null;
+  const chosen = $('#refChosen');
+  chosen.classList.toggle('hidden', !file);
+  if (file) $('#refChosenName').textContent = file.name;
+  $('#refInput').value = '';
+  $('#upPresetField').classList.toggle('hidden', !!file);
+  updateUploadBtn();
+}
+
+function updateUploadBtn() {
+  const btn = $('#uploadBtn');
+  btn.disabled = !state.user || !state.upload.file || state.upload.uploading;
+  if (state.upload.uploading) btn.textContent = `${t('uploading')}…`;
+  else btn.textContent = t('uploadBtn');
+}
+
+function wireDropzone(zoneSel, inputSel, onFile, clearSel) {
+  const zone = $(zoneSel);
+  const input = $(inputSel);
+  zone.addEventListener('click', (e) => {
+    if (e.target.closest('.chip-x')) return;
+    input.click();
+  });
+  zone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+  });
+  input.addEventListener('change', () => { if (input.files?.[0]) onFile(input.files[0]); });
+  for (const ev of ['dragenter', 'dragover']) {
+    zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+  }
+  for (const ev of ['dragleave', 'dragend']) {
+    zone.addEventListener(ev, () => zone.classList.remove('dragover'));
+  }
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('dragover');
+    const f = e.dataTransfer?.files?.[0];
+    if (f) onFile(f);
+  });
+  $(clearSel).addEventListener('click', (e) => { e.stopPropagation(); onFile(null); });
+}
+
+function uploadProject() {
+  if (!state.user) { openAuth('login'); return; }
+  if (!state.upload.file || state.upload.uploading) return;
+  const fd = new FormData();
+  fd.append('title', $('#upTitle').value.trim());
+  fd.append('preset', $('#upPreset').value || 'loud');
+  fd.append('file', state.upload.file, state.upload.file.name);
+  if (state.upload.ref) fd.append('reference', state.upload.ref, state.upload.ref.name);
+
+  state.upload.uploading = true;
+  updateUploadBtn();
+  const prog = $('#uploadProgress');
+  const bar = $('#uploadProgressBar');
+  prog.classList.remove('hidden');
+  bar.style.width = '0%';
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/projects');
+  xhr.withCredentials = true;
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+      bar.style.width = `${pct}%`;
+      $('#uploadBtn').textContent = `${t('uploading')}… ${pct}%`;
+    }
+  };
+  const finish = () => {
+    state.upload.uploading = false;
+    prog.classList.add('hidden');
+    bar.style.width = '0%';
+    updateUploadBtn();
+  };
+  xhr.onerror = () => { finish(); toast(t('err_upload'), 'err'); };
+  xhr.onload = () => {
+    let data = null;
+    try { data = JSON.parse(xhr.responseText); } catch { /* ignore */ }
+    finish();
+    if (xhr.status >= 200 && xhr.status < 300 && data?.project) {
+      // reset form
+      setMainFile(null);
+      setRefFile(null);
+      $('#upTitle').value = '';
+      toast(t('msg_uploaded'));
+      loadProjects();
+      openEditorById(data.project.id);
+    } else {
+      const code = data?.error || (xhr.status === 413 ? 'file_too_large' : 'upload');
+      toast(errText(code), 'err');
+      if (xhr.status === 401) onSessionExpired();
+    }
+  };
+  xhr.send(fd);
+}
+
+// ---------------------------------------------------------------- projects list
+async function loadProjects() {
+  if (!state.user) return;
+  try {
+    const data = await api('/api/projects');
+    state.projects = data.projects || [];
+    renderProjects();
+  } catch (e) {
+    if (e.status !== 401) toast(errText(e.code), 'err');
+  }
+}
+
+function statusLabel(p) {
+  if (p.status === 'done') return t('st_done');
+  if (p.status === 'error') return t('st_error');
+  return t(`st_${p.stage}`) || t('st_processing');
+}
+
+function renderProjects() {
+  const list = $('#projectsList');
+  if (!list) return;
+  list.textContent = '';
+  if (!state.projects.length) {
+    list.append(el('div', { class: 'empty', text: t('emptyProjects') }));
+    return;
+  }
+  for (const p of state.projects) {
+    const isActive = state.editor.project?.id === p.id;
+    const sub = el('div', { class: 'project-sub' });
+    sub.append(el('span', { text: `${fmtDur(p.duration)} · ${fmtDate(p.createdAt)}` }));
+    sub.append(el('span', { class: `badge ${p.mode === 'reference' ? 'ref' : ''}`, text: p.mode === 'reference' ? t('modeRef') : t('modeAuto') }));
+    if (p.status === 'done') {
+      sub.append(el('span', { class: 'badge ok', text: p.lufs !== null ? `${p.lufs.toFixed(1)} LUFS` : t('st_done') }));
+    } else if (p.status === 'error') {
+      sub.append(el('span', { class: 'badge err', text: t('st_error') }));
+    } else {
+      sub.append(el('span', { class: 'badge warn', text: statusLabel(p) }));
+    }
+    const del = el('button', {
+      class: 'ghost danger small', type: 'button', title: t('delete'), 'aria-label': t('delete'), text: '✕',
+      onclick: (e) => { e.stopPropagation(); deleteProject(p); },
+    });
+    const item = el('div',
+      { class: `project-item${isActive ? ' active' : ''}`, role: 'button', tabindex: '0',
+        onclick: () => openEditorById(p.id),
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEditorById(p.id); } } },
+      el('div', { class: 'project-main' },
+        el('div', { class: 'project-title', text: p.title || p.originalName }),
+        sub,
+      ),
+      el('div', { class: 'project-side' }, del),
+    );
+    list.append(item);
+  }
+}
+
+async function deleteProject(p) {
+  if (!window.confirm(t('confirmDelete', { title: p.title || p.originalName }))) return;
+  try {
+    await api(`/api/projects/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+    toast(t('msg_deleted'));
+    if (state.editor.project?.id === p.id) closeEditor(true);
+    await loadProjects();
+  } catch (e) {
+    toast(errText(e.code), 'err');
+  }
+}
+
+// ---------------------------------------------------------------- editor
+const audio = { orig: null, master: null };
+
+function busyStatus(p) { return p && (p.status === 'queued' || p.status === 'processing'); }
+function canMaster() { return !!state.editor.project?.files; }
+
+function stopPolling() {
+  if (state.editor.pollTimer) { clearTimeout(state.editor.pollTimer); state.editor.pollTimer = null; }
+}
+
+function startPolling() {
+  stopPolling();
+  const id = state.editor.project?.id;
+  if (!id) return;
+  const tick = async () => {
+    if (state.editor.project?.id !== id) return;
+    try {
+      const data = await api(`/api/projects/${encodeURIComponent(id)}`);
+      if (state.editor.project?.id !== id) return;
+      const wasBusy = busyStatus(state.editor.project);
+      state.editor.project = data.project;
+      const p = data.project;
+      if (busyStatus(p)) {
+        state.editor.pollTimer = setTimeout(tick, 1100);
+      } else {
+        state.editor.pollTimer = null;
+        // take server-side params as the working copy and refresh
+        if (p.params) state.editor.params = JSON.parse(JSON.stringify(p.params));
+        if (wasBusy && p.status === 'done' && !state.editor.autoSwitched) {
+          state.editor.autoSwitched = true;
+          state.editor.ab = 'master';
+        }
+        refreshEditor();
+        loadProjects();
+      }
+    } catch (e) {
+      if (e.status === 404) { closeEditor(true); loadProjects(); return; }
+      state.editor.pollTimer = setTimeout(tick, 2000);
+    }
+  };
+  state.editor.pollTimer = setTimeout(tick, 600);
+}
+
+async function openEditorById(id) {
+  stopPolling();
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(id)}`);
+    openEditor(data.project);
+  } catch (e) {
+    toast(errText(e.code), 'err');
+    loadProjects();
+  }
+}
+
+const DEFAULT_PARAMS = {
+  targetLufs: -10, ceiling: -0.1, low: 0, mid: 0, high: 0, compress: 20,
+  width: 100, warmth: 0, highpass: 25, curve: [],
+};
+
+function openEditor(project) {
+  pauseAudio();
+  const ed = state.editor;
+  ed.project = project;
+  ed.params = JSON.parse(JSON.stringify(project.params || project.autoParams || DEFAULT_PARAMS));
+  ed.ab = project.files ? 'master' : 'orig';
+  ed.autoSwitched = !!project.files;
+  ed.origUrl = '';
+  ed.masterUrl = '';
+  audio.orig.pause(); audio.master.pause();
+  audio.orig.removeAttribute('src'); audio.orig.load();
+  audio.master.removeAttribute('src'); audio.master.load();
+  $('#studio .studio-grid').classList.add('hidden');
+  $('#editor').classList.remove('hidden');
+  refreshEditor();
+  if (busyStatus(project)) startPolling();
+  $('#editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function closeEditor(silent = false) {
+  const ed = state.editor;
+  stopPolling();
+  pauseAudio();
+  ed.project = null;
+  ed.params = null;
+  ed.origUrl = ''; ed.masterUrl = '';
+  audio.orig.removeAttribute('src'); audio.orig.load();
+  audio.master.removeAttribute('src'); audio.master.load();
+  $('#editor').classList.add('hidden');
+  $('#studio .studio-grid').classList.remove('hidden');
+  if (!silent) {
+    renderProjects();
+    $('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function refreshEditor() {
+  const p = state.editor.project;
+  if (!p) return;
+  const busy = busyStatus(p);
+
+  // header
+  $('#edTitle').textContent = p.title || p.originalName;
+  const src = p.source;
+  const metaParts = [];
+  metaParts.push(p.originalName);
+  metaParts.push(fmtDur(p.duration));
+  if (src) metaParts.push(`${(src.sampleRate / 1000).toFixed(src.sampleRate % 1000 === 0 ? 0 : 1)} kHz · ${src.channels === 1 ? t('mono') : t('stereo')}`);
+  if (p.referenceName) metaParts.push(`${t('modeRef')} — ${t('refUsing', { name: p.referenceName })}`);
+  $('#edMeta').textContent = metaParts.join(' · ');
+  const badge = $('#edModeBadge');
+  badge.textContent = p.mode === 'reference' ? t('modeRef') : t('modeAuto');
+  badge.className = `badge ${p.mode === 'reference' ? 'ref' : ''}`;
+
+  // status / error
+  const status = $('#edStatus');
+  if (busy) {
+    status.classList.remove('hidden');
+    $('#edStage').textContent = statusLabel(p);
+  } else {
+    status.classList.add('hidden');
+  }
+  const errBox = $('#edError');
+  if (p.status === 'error' && p.error) {
+    errBox.textContent = p.error;
+    errBox.classList.remove('hidden');
+  } else {
+    errBox.classList.add('hidden');
+  }
+
+  $('#renderBtn').disabled = busy;
+  $('#renderBtn').textContent = busy ? t('rendering') : t('renderBtn');
+  $('#autoBtn').disabled = busy;
+  $('#edDelete').disabled = busy;
+
+  syncAudioSources();
+  renderStats();
+  drawChart();
+  renderDownloads();
+  renderPresetChips();
+  syncSliders();
+  updateAbUI();
+  renderProjects();
+}
+
+// ---- audio / A-B player
+function setAudioUrl(which, url) {
+  const a = audio[which];
+  if (!url) {
+    delete a.dataset.url;
+    if (a.getAttribute('src')) {
+      a.pause();
+      a.removeAttribute('src');
+      a.load();
+    }
+    return;
+  }
+  if (a.dataset.url === url) return;
+  const wasPlaying = !a.paused && !a.ended;
+  a.dataset.url = url;
+  const other = audio[which === 'orig' ? 'master' : 'orig'];
+  a.src = url;
+  a.load();
+  if (which === 'orig' || !other.src) { a.currentTime = 0; }
+  if (wasPlaying) a.play().catch(() => {});
+}
+
+function syncAudioSources() {
+  const p = state.editor.project;
+  const id = encodeURIComponent(p.id);
+  const origUrl = `/api/projects/${id}/audio/original`;
+  setAudioUrl('orig', origUrl);
+  if (p.files) {
+    const masterUrl = `/api/projects/${id}/audio/master?v=${p.files.version}`;
+    setAudioUrl('master', masterUrl);
+  } else {
+    setAudioUrl('master', '');
+  }
+  // A/B sanity
+  if (state.editor.ab === 'master' && !p.files) state.editor.ab = 'orig';
+  const dur = currentDuration();
+  $('#durTime').textContent = fmtDur(dur);
+  if (audio.orig.duration) $('#durTime').textContent = fmtDur(Math.max(audio.orig.duration, dur));
+  $('#seek').disabled = !p.source;
+  applyMuteState();
+}
+
+function currentDuration() {
+  const p = state.editor.project;
+  const a = audio[state.editor.ab];
+  if (Number.isFinite(a?.duration) && a.duration > 0) return a.duration;
+  if (Number.isFinite(audio.orig.duration) && audio.orig.duration > 0) return audio.orig.duration;
+  return p?.duration || 0;
+}
+
+function activeAudio() { return state.editor.ab === 'master' ? audio.master : audio.orig; }
+function otherAudio() { return state.editor.ab === 'master' ? audio.orig : audio.master; }
+
+function applyMuteState() {
+  const a = activeAudio(), o = otherAudio();
+  a.muted = false;
+  o.muted = true;
+}
+
+function updateAbUI() {
+  $('#abOrig').classList.toggle('active', state.editor.ab === 'orig');
+  $('#abMaster').classList.toggle('active', state.editor.ab === 'master');
+  $('#abMaster').disabled = !canMaster();
+  updatePlayIcon();
+}
+
+function updatePlayIcon() {
+  const playing = audio.orig && !audio.orig.paused && !audio.orig.ended;
+  const path = $('#playIcon path');
+  if (path) {
+    path.setAttribute('d', playing ? 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' : 'M8 5.5v13l11-6.5z');
+  }
+  $('#playBtn').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+}
+
+function pauseAudio() {
+  audio.orig?.pause();
+  audio.master?.pause();
+  cancelAnimationFrame(state.editor.rafId);
+  state.editor.rafId = 0;
+  updatePlayIcon();
+}
+
+function syncOtherTo(active, other) {
+  if (!other?.src) return;
+  const target = active.currentTime;
+  if (Math.abs((other.currentTime || 0) - target) > 0.04) {
+    try { other.currentTime = Math.min(target, Number.isFinite(other.duration) ? other.duration : target); } catch { /* ignore */ }
+  }
+}
+
+function togglePlay() {
+  const a = activeAudio(), o = otherAudio();
+  if (!a.src) return;
+  if (a.paused || a.ended) {
+    if (a.ended) a.currentTime = 0;
+    syncOtherTo(a, o);
+    applyMuteState();
+    a.play().catch(() => {});
+    if (o?.src) o.play().catch(() => {});
+    startRaf();
+  } else {
+    a.pause();
+    if (o?.src) o.pause();
+    cancelAnimationFrame(state.editor.rafId);
+    state.editor.rafId = 0;
+  }
+  updatePlayIcon();
+}
+
+function setAb(mode) {
+  if (mode === state.editor.ab) return;
+  if (mode === 'master' && !canMaster()) return;
+  const cur = activeAudio();
+  const wasPlaying = cur && !cur.paused && !cur.ended;
+  const pos = cur?.currentTime || 0;
+  state.editor.ab = mode;
+  const next = activeAudio();
+  if (next.src) {
+    try { next.currentTime = Math.min(pos, Number.isFinite(next.duration) ? next.duration : pos); } catch { /* ignore */ }
+  }
+  applyMuteState();
+  if (wasPlaying) {
+    if (next.src) next.play().catch(() => {});
+    const o = otherAudio();
+    syncOtherTo(next, o);
+    if (o?.src) o.play().catch(() => {});
+  }
+  updateAbUI();
+  updateSeekUI();
+}
+
+function updateSeekUI() {
+  const a = activeAudio();
+  const dur = currentDuration();
+  const pos = a?.currentTime || 0;
+  const seek = $('#seek');
+  if (document.activeElement !== seek || !a || a.paused) {
+    seek.value = dur > 0 ? String(Math.round(Math.min(1, pos / dur) * 1000)) : '0';
+  }
+  $('#curTime').textContent = fmtDur(pos);
+  if (dur > 0) $('#durTime').textContent = fmtDur(dur);
+}
+
+function startRaf() {
+  if (state.editor.rafId) return;
+  const step = () => {
+    const a = activeAudio(), o = otherAudio();
+    if (!a || a.paused) { state.editor.rafId = 0; updateSeekUI(); return; }
+    updateSeekUI();
+    if (o?.src && !o.paused && Math.abs(o.currentTime - a.currentTime) > 0.12) {
+      try { o.currentTime = a.currentTime; } catch { /* ignore */ }
+    }
+    state.editor.rafId = requestAnimationFrame(step);
+  };
+  state.editor.rafId = requestAnimationFrame(step);
+}
+
+function wireAudio() {
+  audio.orig = $('#audioOrig');
+  audio.master = $('#audioMaster');
+  for (const key of ['orig', 'master']) {
+    const a = audio[key];
+    a.addEventListener('play', () => { updatePlayIcon(); if (key === 'orig' || state.editor.ab === 'master') startRaf(); });
+    a.addEventListener('pause', () => {
+      if (audio.orig.paused && audio.master.paused) updatePlayIcon();
+    });
+    a.addEventListener('ended', () => {
+      const other = audio[key === 'orig' ? 'master' : 'orig'];
+      if (!other.paused) other.pause();
+      cancelAnimationFrame(state.editor.rafId);
+      state.editor.rafId = 0;
+      updatePlayIcon();
+      updateSeekUI();
+    });
+    a.addEventListener('loadedmetadata', () => {
+      if (key === 'orig') {
+        const dur = currentDuration();
+        $('#durTime').textContent = fmtDur(dur);
+        updateSeekUI();
+      }
+    });
+  }
+  $('#playBtn').addEventListener('click', togglePlay);
+  $('#abOrig').addEventListener('click', () => setAb('orig'));
+  $('#abMaster').addEventListener('click', () => setAb('master'));
+  const seek = $('#seek');
+  seek.addEventListener('input', () => {
+    const dur = currentDuration();
+    const t = (Number(seek.value) / 1000) * dur;
+    for (const a of [audio.orig, audio.master]) {
+      if (a.src) { try { a.currentTime = Math.min(t, Number.isFinite(a.duration) ? a.duration : t); } catch { /* ignore */ } }
+    }
+    $('#curTime').textContent = fmtDur(t);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if ($('#editor').classList.contains('hidden') || !$('#authModal').classList.contains('hidden')) return;
+    if (e.key === ' ') {
+      if (/^(BUTTON|A)$/.test(e.target?.tagName || '')) return;
+      e.preventDefault(); togglePlay();
+    }
+    else if (e.key === 'a' || e.key === 'A') setAb('orig');
+    else if (e.key === 'b' || e.key === 'B') setAb('master');
+  });
+}
+
+// ---- stats
+function renderStats() {
+  const grid = $('#statsGrid');
+  const p = state.editor.project;
+  const params = state.editor.params || {};
+  const src = p.source;
+  const m = p.files ? p.master : null;
+  grid.textContent = '';
+  if (!src) { grid.append(el('div', { class: 'empty', text: t('st_analyze') })); return; }
+
+  const card = (label, value, unit, sub, cls = '') => el('div', { class: 'stat' },
+    el('div', { class: 'stat-label', text: label }),
+    el('div', { class: `stat-value ${cls}` }, value, unit ? el('span', { class: 'small muted', text: ` ${unit}` }) : null),
+    sub ? el('div', { class: 'stat-sub', text: sub }) : null,
+  );
+
+  const lufsOk = m && Math.abs(m.integratedLufs - params.targetLufs) <= 0.4;
+  grid.append(card(
+    t('statLufs'),
+    m ? m.integratedLufs.toFixed(1) : '—',
+    'LUFS',
+    `${t('inputShort')} ${src.integratedLufs.toFixed(1)} · ${t('targetShort')} ${Number(params.targetLufs).toFixed(1)}`,
+    m ? (lufsOk ? 'ok' : 'warn') : '',
+  ));
+
+  const tpOk = m && m.truePeakDb <= params.ceiling + 0.2;
+  grid.append(card(
+    t('statPeak'),
+    m ? m.truePeakDb.toFixed(1) : '—',
+    'dBTP',
+    `${t('inputShort')} ${src.truePeakDb.toFixed(1)} · ${t('ceilingShort')} ${Number(params.ceiling).toFixed(1)}`,
+    m ? (tpOk ? 'ok' : 'warn') : '',
+  ));
+
+  grid.append(card(
+    t('statLra'),
+    m ? m.lra.toFixed(1) : '—',
+    'LU',
+    `${t('inputShort')} ${src.lra.toFixed(1)} LU`,
+  ));
+
+  if (src.isMono) {
+    grid.append(card(t('statStereo'), t('mono'), '', t('monoSource'), 'small-val'));
+  } else {
+    const cur = m || src;
+    grid.append(card(
+      t('statStereo'),
+      cur.sideMidDb.toFixed(1),
+      'dB',
+      `${t('inputShort')} ${src.sideMidDb.toFixed(1)} dB · ${Number(params.width)}%`,
+    ));
+  }
+
+  if (m) {
+    grid.append(card(
+      t('statFormat'),
+      'WAV 24 · MP3 320',
+      '',
+      `${(m.sampleRate / 1000).toFixed(m.sampleRate % 1000 === 0 ? 0 : 1)} kHz · ${m.channels === 1 ? t('mono') : t('stereo')}`,
+      'small-val ok',
+    ));
+  } else {
+    grid.append(card(t('statFormat'), '—', '', `${(src.sampleRate / 1000).toFixed(src.sampleRate % 1000 === 0 ? 0 : 1)} kHz · ${src.channels === 1 ? t('mono') : t('stereo')}`, 'small-val'));
+  }
+}
+
+// ---- chart
+function markerLine(x1, y1, x2, y2, cls, dash) {
+  return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${cls}" stroke-width="1"${dash ? ' stroke-dasharray="3 4"' : ''}/>`;
+}
+function pathLine(points) {
+  return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+}
+
+function drawChart() {
+  const svg = $('#toneChart');
+  const p = state.editor.project;
+  const src = p?.source;
+  if (!src?.bandsNorm?.length) { svg.innerHTML = ''; return; }
+  const W = 640, H = 220, padL = 34, padR = 12, padT = 12, padB = 24;
+  const N = src.bandsNorm.length;
+  const yMin = -26, yMax = 20;
+  const X = (i) => padL + (i / (N - 1)) * (W - padL - padR);
+  const Y = (v) => padT + ((yMax - clamp(v, yMin, yMax)) / (yMax - yMin)) * (H - padT - padB);
+  const parts = [];
+  parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`);
+  for (const v of [20, 10, 0, -10, -20]) {
+    const y = Y(v);
+    parts.push(markerLine(padL, y, W - padR, y, 'rgba(255,255,255,0.08)', false));
+    parts.push(`<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#7f8aa3">${v > 0 ? '+' + v : v}</text>`);
+  }
+  // frequency ticks (100 Hz, 1 kHz, 10 kHz)
+  const ticks = [[6, '100'], [16, '1k'], [26, '10k']];
+  for (const [idx, label] of ticks) {
+    if (idx >= N) continue;
+    const x = X(idx);
+    parts.push(markerLine(x, padT, x, H - padB, 'rgba(255,255,255,0.07)', true));
+    parts.push(`<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#7f8aa3">${label} Hz</text>`);
+  }
+  const srcPts = src.bandsNorm.map((v, i) => [X(i), Y(v)]);
+  const curve = Array.isArray(state.editor.params?.curve) ? state.editor.params.curve : new Array(N).fill(0);
+  const tgtPts = src.bandsNorm.map((v, i) => [X(i), Y(v + (Number(curve[i]) || 0))]);
+  parts.push(`<polyline points="${pathLine(tgtPts)}" fill="none" stroke="#c9bcff" stroke-width="1.6" stroke-dasharray="5 5" stroke-linejoin="round" opacity="0.9"/>`);
+  parts.push(`<polyline points="${pathLine(srcPts)}" fill="none" stroke="#98a3ba" stroke-width="1.8" stroke-linejoin="round" opacity="0.85"/>`);
+  const m = p.files ? p.master : null;
+  if (m?.bandsNorm?.length === N) {
+    const mPts = m.bandsNorm.map((v, i) => [X(i), Y(v)]);
+    const area = `${pathLine([...mPts, [X(N - 1), Y(yMin)], [X(0), Y(yMin)]])}`;
+    parts.push(`<polygon points="${area}" fill="rgba(34,211,238,0.09)"/>`);
+    parts.push(`<polyline points="${pathLine(mPts)}" fill="none" stroke="#22d3ee" stroke-width="2.6" stroke-linejoin="round"/>`);
+  }
+  svg.innerHTML = parts.join('');
+}
+
+// ---- downloads
+function renderDownloads() {
+  const p = state.editor.project;
+  const f = p.files;
+  const id = encodeURIComponent(p.id);
+  const dlWav = $('#dlWav'), dlMp3 = $('#dlMp3'), dlOrig = $('#dlOrig');
+  dlOrig.href = `/api/projects/${id}/audio/original?download=1`;
+  dlOrig.setAttribute('download', p.originalName || 'original');
+  if (f) {
+    dlWav.href = `/api/projects/${id}/audio/master.wav?download=1&v=${f.version}`;
+    dlMp3.href = `/api/projects/${id}/audio/master.mp3?download=1&v=${f.version}`;
+    dlWav.textContent = `${t('dlWav')}${f.wavBytes ? ` · ${fmtBytes(f.wavBytes)}` : ''}`;
+    dlMp3.textContent = `${t('dlMp3')}${f.mp3Bytes ? ` · ${fmtBytes(f.mp3Bytes)}` : ''}`;
+    dlWav.classList.remove('disabled'); dlMp3.classList.remove('disabled');
+    dlWav.removeAttribute('aria-disabled'); dlMp3.removeAttribute('aria-disabled');
+    dlWav.setAttribute('download', '');
+    dlMp3.setAttribute('download', '');
+  } else {
+    dlWav.removeAttribute('href'); dlMp3.removeAttribute('href');
+    dlWav.textContent = t('dlWav'); dlMp3.textContent = t('dlMp3');
+    dlWav.classList.add('disabled'); dlMp3.classList.add('disabled');
+    dlWav.setAttribute('aria-disabled', 'true'); dlMp3.setAttribute('aria-disabled', 'true');
+  }
+}
+
+// ---- controls
+const PARAM_DEFS = [
+  { key: 'targetLufs', min: -20, max: -6, step: 0.5 },
+  { key: 'ceiling', min: -3, max: 0, step: 0.1 },
+  { key: 'low', min: -9, max: 9, step: 0.5 },
+  { key: 'mid', min: -9, max: 9, step: 0.5 },
+  { key: 'high', min: -9, max: 9, step: 0.5 },
+  { key: 'compress', min: 0, max: 100, step: 1 },
+  { key: 'width', min: 50, max: 180, step: 1 },
+  { key: 'warmth', min: 0, max: 100, step: 1 },
+  { key: 'highpass', min: 0, max: 120, step: 5 },
+];
+
+function fmtParam(key, value) {
+  const v = Number(value);
+  if (key === 'targetLufs') return `${v.toFixed(1)} LUFS`;
+  if (key === 'ceiling') return `${v.toFixed(1)} dBTP`;
+  if (['low', 'mid', 'high'].includes(key)) return `${v > 0 ? '+' : ''}${v.toFixed(1)} ${t('unitDb')}`;
+  if (key === 'highpass') return v <= 0 ? t('off') : `${v} ${t('unitHz')}`;
+  return `${v}${t('unitPct')}`;
+}
+
+function buildSliders() {
+  const wrap = $('#sliders');
+  wrap.textContent = '';
+  for (const def of PARAM_DEFS) {
+    const out = el('output', { text: '' });
+    const label = el('label', { text: '' });
+    const input = el('input', {
+      type: 'range', min: String(def.min), max: String(def.max), step: String(def.step), value: '0',
+      'data-param': def.key,
+      oninput: () => {
+        const params = state.editor.params;
+        if (!params) return;
+        params[def.key] = Number(input.value);
+        out.textContent = fmtParam(def.key, params[def.key]);
+        renderPresetChips();
+      },
+    });
+    const hint = el('div', { class: 'hint', text: '' });
+    wrap.append(el('div', { class: 'slider', 'data-slider': def.key },
+      el('div', { class: 'slider-top' }, label, out), input, hint,
+    ));
+  }
+  state.editor.slidersBuilt = true;
+}
+
+function syncSliders() {
+  const p = state.editor.project;
+  if (!p) return;
+  if (!state.editor.slidersBuilt) buildSliders();
+  const params = state.editor.params || {};
+  const busy = busyStatus(p);
+  const isMono = !!p.source?.isMono;
+  for (const def of PARAM_DEFS) {
+    const row = $(`[data-slider="${def.key}"]`);
+    if (!row) continue;
+    const input = $('input', row);
+    const out = $('output', row);
+    const label = $('label', row);
+    const hint = $('.hint', row);
+    const value = Number(params[def.key] ?? 0);
+    label.textContent = t(`p_${def.key}`);
+    if (def.key === 'width' && isMono) hint.textContent = t('widthMonoHint');
+    else hint.textContent = t(`h_${def.key}`);
+    out.textContent = fmtParam(def.key, value);
+    if (document.activeElement !== input) input.value = String(value);
+    const disabled = busy || (def.key === 'width' && isMono);
+    input.disabled = disabled;
+    row.classList.toggle('disabled', disabled);
+  }
+}
+
+function renderPresetChips() {
+  const wrap = $('#presetChips');
+  if (!wrap) return;
+  const params = state.editor.params || {};
+  const busy = busyStatus(state.editor.project);
+  wrap.textContent = '';
+  for (const preset of state.config.presets) {
+    const active = Math.abs(Number(params.targetLufs) - preset.targetLufs) < 0.01
+      && Math.abs(Number(params.ceiling) - preset.ceiling) < 0.01;
+    wrap.append(el('button', {
+      type: 'button', class: `preset-chip${active ? ' active' : ''}`, text: presetName(preset), title: presetHint(preset),
+      disabled: busy,
+      onclick: () => {
+        if (!state.editor.params || busyStatus(state.editor.project)) return;
+        state.editor.params.targetLufs = preset.targetLufs;
+        state.editor.params.ceiling = preset.ceiling;
+        state.editor.params.preset = preset.id;
+        syncSliders();
+        renderPresetChips();
+      },
+    }));
+  }
+}
+
+async function onRenderClick() {
+  const p = state.editor.project;
+  if (!p || busyStatus(p)) return;
+  const params = state.editor.params;
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(p.id)}/render`, { method: 'POST', body: params });
+    state.editor.project = data.project;
+    state.editor.autoSwitched = false;
+    refreshEditor();
+    startPolling();
+    toast(t('msg_renderQueued'));
+  } catch (e) {
+    if (e.code === 'busy') {
+      toast(errText('busy'), 'err');
+      startPolling();
+    } else {
+      toast(errText(e.code), 'err');
+    }
+  }
+}
+
+function onAutoClick() {
+  const p = state.editor.project;
+  if (!p || busyStatus(p)) return;
+  const auto = p.autoParams || p.params;
+  state.editor.params = JSON.parse(JSON.stringify(auto));
+  syncSliders();
+  renderPresetChips();
+  toast(t('msg_auto'));
+}
+
+// ---------------------------------------------------------------- init
+function wireEvents() {
+  $('#langBtn').addEventListener('click', toggleLang);
+  $('#loginBtn').addEventListener('click', () => openAuth('login'));
+  $('#registerBtn').addEventListener('click', () => openAuth('register'));
+  $('#logoutBtn').addEventListener('click', logout);
+  $('#heroCta').addEventListener('click', () => {
+    if (state.user) { showStudio(); $('#dropMain').focus(); } else openAuth('register');
+  });
+  $('#brandLink').addEventListener('click', (e) => { e.preventDefault(); if (state.user) { showLanding(); window.scrollTo({ top: 0, behavior: 'smooth' }); } else goSection('top'); });
+  $('#navStudio').addEventListener('click', (e) => { e.preventDefault(); showStudio(); });
+  for (const a of $$('.nav a')) {
+    if (a.id === 'navStudio') continue;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      const id = a.getAttribute('href').slice(1);
+      goSection(id);
+    });
+  }
+
+  // auth modal
+  $('#tabLogin').addEventListener('click', () => openAuth('login'));
+  $('#tabRegister').addEventListener('click', () => openAuth('register'));
+  $('#authClose').addEventListener('click', closeAuth);
+  $('#authModal').addEventListener('click', (e) => { if (e.target === $('#authModal')) closeAuth(); });
+  $('#authForm').addEventListener('submit', onAuthSubmit);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#authModal').classList.contains('hidden')) closeAuth();
+  });
+
+  // upload
+  wireDropzone('#dropMain', '#fileInput', setMainFile, '#fileClear');
+  wireDropzone('#dropRef', '#refInput', setRefFile, '#refClear');
+  $('#uploadBtn').addEventListener('click', uploadProject);
+  $('#refreshProjects').addEventListener('click', loadProjects);
+  $('#upTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') uploadProject(); });
+
+  // editor
+  $('#editorBack').addEventListener('click', () => closeEditor(false));
+  $('#edDelete').addEventListener('click', () => { if (state.editor.project) deleteProject(state.editor.project); });
+  $('#renderBtn').addEventListener('click', onRenderClick);
+  $('#autoBtn').addEventListener('click', onAutoClick);
+  for (const a of [$('#dlWav'), $('#dlMp3'), $('#dlOrig')]) {
+    a.addEventListener('click', (e) => { if (a.classList.contains('disabled')) e.preventDefault(); });
+  }
+  wireAudio();
+}
+
+async function init() {
+  buildSliders();
+  wireEvents();
+  applyI18n();
+  await loadConfig();
+  applyI18n();
+  try {
+    const me = await api('/api/auth/me');
+    if (me.user) {
+      setUser(me.user);
+      showStudio(false);
+      await loadProjects();
+      return;
+    }
+  } catch { /* not logged in */ }
+  setUser(null);
+  showLanding();
+}
+
+init();

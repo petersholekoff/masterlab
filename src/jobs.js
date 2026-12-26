@@ -1,0 +1,128 @@
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  db, getProject, updateProject, UPLOAD_DIR, REF_DIR, MASTER_DIR,
+} from './db.js';
+import { probe, analyzeAudio } from './audio/analyze.js';
+import { autoParams, referenceParams } from './audio/params.js';
+import { renderMaster } from './audio/render.js';
+
+const queue = [];
+const queuedIds = new Set();
+let running = false;
+
+export function enqueueProject(projectId) {
+  if (queuedIds.has(projectId)) return;
+  queuedIds.add(projectId);
+  queue.push(projectId);
+  setImmediate(pump);
+}
+
+function pump() {
+  if (running) return;
+  const id = queue.shift();
+  if (!id) return;
+  queuedIds.delete(id);
+  running = true;
+  processProject(id)
+    .catch((err) => console.error('[job] unexpected error:', err))
+    .finally(() => { running = false; setImmediate(pump); });
+}
+
+export function queueState() {
+  return { running, pending: queue.length, current: running ? currentId : null };
+}
+let currentId = null;
+
+async function processProject(id) {
+  const p = getProject(id);
+  if (!p) return;
+  currentId = id;
+  const original = join(UPLOAD_DIR, p.original_path);
+  let stage = 'analyze';
+  const setStage = (s) => { stage = s; updateProject(id, { stage: s }); };
+  try {
+    updateProject(id, { status: 'processing', stage: 'analyze', error: null });
+    const info = JSON.parse(p.meta_json);
+    let src;
+    let params;
+
+    if (!p.analysis_json) {
+      src = await analyzeAudio(original, info);
+      updateProject(id, { analysis_json: JSON.stringify(src), duration: src.duration });
+      if (p.ref_path && p.ref_path !== '') {
+        const refFile = join(REF_DIR, p.ref_path);
+        const refInfo = await probe(refFile);
+        const ref = await analyzeAudio(refFile, refInfo);
+        params = referenceParams(src, { ...ref, title: p.ref_name });
+        updateProject(id, {
+          mode: 'reference',
+          ref_analysis_json: JSON.stringify(ref),
+          auto_params_json: JSON.stringify(params),
+          params_json: JSON.stringify(params),
+        });
+      } else {
+        params = autoParams(src, p.preset);
+        updateProject(id, {
+          mode: 'auto',
+          auto_params_json: JSON.stringify(params),
+          params_json: JSON.stringify(params),
+        });
+      }
+    } else {
+      src = JSON.parse(p.analysis_json);
+      params = JSON.parse(p.params_json || p.auto_params_json);
+    }
+
+    const outWav = `${id}_master.wav`;
+    const outMp3 = `${id}_master.mp3`;
+    const result = await renderMaster({
+      original,
+      info,
+      srcAnalysis: src,
+      params,
+      outWav: join(MASTER_DIR, outWav),
+      outMp3: join(MASTER_DIR, outMp3),
+      title: p.title || p.original_name,
+      onStage: async (s) => setStage(s),
+    });
+
+    updateProject(id, {
+      status: 'done',
+      stage: 'done',
+      error: null,
+      params_json: JSON.stringify(params),
+      master_analysis_json: JSON.stringify(result.analysis),
+      master_wav: outWav,
+      master_mp3: outMp3,
+      duration: result.analysis.duration,
+    });
+  } catch (err) {
+    console.error(`[job ${id}] failed at stage ${stage}:`, err);
+    updateProject(id, {
+      status: 'error',
+      stage: 'error',
+      error: String(err?.message || err).slice(0, 600),
+    });
+  } finally {
+    currentId = null;
+  }
+}
+
+export function recoverJobs() {
+  const rows = db.prepare("SELECT id, analysis_json FROM projects WHERE status IN ('queued', 'processing')").all();
+  for (const r of rows) {
+    updateProject(r.id, { status: 'queued', stage: 'queued' });
+    enqueueProject(r.id);
+  }
+  return rows.length;
+}
+
+export async function removeProjectFiles(p) {
+  const files = [];
+  if (p.original_path) files.push(join(UPLOAD_DIR, p.original_path));
+  if (p.ref_path) files.push(join(REF_DIR, p.ref_path));
+  if (p.master_wav) files.push(join(MASTER_DIR, p.master_wav));
+  if (p.master_mp3) files.push(join(MASTER_DIR, p.master_mp3));
+  await Promise.all(files.map((f) => unlink(f).catch(() => {})));
+}
