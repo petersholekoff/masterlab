@@ -218,14 +218,18 @@
 
             <div class="chart-card">
               <div class="chart-head">
-                <h3 data-i18n="toneTitle">Тонален баланс</h3>
-                <div class="legend">
-                  <span><i class="lg src"></i><span data-i18n="legendSource">Оригинал</span></span>
-                  <span><i class="lg master"></i><span data-i18n="legendMaster">Мастер</span></span>
-                  <span><i class="lg target"></i><span data-i18n="legendTarget">Цел</span></span>
+                <div class="chart-tabs" role="tablist">
+                  <button class="chart-tab active" data-chart="tone" type="button" role="tab" data-i18n="chartTone">Тонален баланс</button>
+                  <button class="chart-tab" data-chart="wave" type="button" role="tab" data-i18n="chartWave">Вълнова форма</button>
+                  <button class="chart-tab" data-chart="level" type="button" role="tab" data-i18n="chartLevel">Сила във времето</button>
+                </div>
+                <div class="legend" id="chartLegend">
+                  <span data-legend="src"><i class="lg src"></i><span data-i18n="legendSource">Оригинал</span></span>
+                  <span data-legend="master"><i class="lg master"></i><span data-i18n="legendMaster">Мастер</span></span>
+                  <span data-legend="target"><i class="lg target"></i><span data-i18n="legendTarget">Цел</span></span>
                 </div>
               </div>
-              <div id="chartWrap" class="chart-wrap"><svg id="toneChart" viewBox="0 0 640 220" preserveAspectRatio="none" role="img" aria-label="Tone balance chart"></svg></div>
+              <div id="chartWrap" class="chart-wrap"><svg id="toneChart" viewBox="0 0 640 220" role="img" aria-label="Song graphs"></svg></div>
             </div>
 
             <div class="downloads" id="downloads">

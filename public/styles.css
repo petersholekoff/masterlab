@@ -322,8 +322,16 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .stat-sub { font-size: 0.76rem; color: var(--muted); margin-top: 0.2rem; line-height: 1.4; }
 
 .chart-card { background: rgba(255, 255, 255, 0.025); border: 1px solid var(--line); border-radius: 14px; padding: 0.95rem 1rem 0.6rem; }
-.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.3rem; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.45rem; }
 .chart-head h3 { margin: 0; font-size: 0.95rem; }
+.chart-tabs { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.chart-tab {
+  padding: 0.3rem 0.7rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+  color: var(--muted); border: 1px solid var(--line); background: rgba(255, 255, 255, 0.02);
+}
+.chart-tab:hover { color: var(--text); border-color: var(--accent); }
+.chart-tab.active { color: #0a0c15; background: var(--grad); border-color: transparent; }
+.chart-empty-note { font-size: 0.82rem; color: var(--muted); text-align: center; padding: 0.2rem 0 0.5rem; }
 .legend { display: flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .lg { display: inline-block; width: 16px; height: 3px; border-radius: 2px; }

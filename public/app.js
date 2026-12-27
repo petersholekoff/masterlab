@@ -60,6 +60,9 @@ const I18N = {
     original: 'Оригинал', master: 'Мастер',
     abHint: 'Слушай двата варианта на една и съща позиция и превключвай с A / B по време на пускане.',
     toneTitle: 'Тонален баланс', legendSource: 'Оригинал', legendMaster: 'Мастер', legendTarget: 'Цел',
+    chartTone: 'Тонален баланс', chartWave: 'Вълнова форма', chartLevel: 'Сила във времето',
+    chartNoData: 'Няма данни за графиката — натисни „Мастерирай отново“.', chartNoMaster: 'Мастерът още не е готов.',
+    peakShort: 'пик',
     dlWav: 'Свали WAV 24-bit', dlMp3: 'Свали MP3 320', dlOrig: 'Свали оригинала',
     controlsTitle: 'Настройки на мастеринга',
     renderBtn: 'Мастерирай отново', rendering: 'Мастерира…', autoBtn: 'Авто настройки',
@@ -142,6 +145,9 @@ const I18N = {
     original: 'Original', master: 'Master',
     abHint: 'Hear both versions from the same position and switch A / B while playing.',
     toneTitle: 'Tonal balance', legendSource: 'Original', legendMaster: 'Master', legendTarget: 'Target',
+    chartTone: 'Tone balance', chartWave: 'Waveform', chartLevel: 'Loudness over time',
+    chartNoData: 'No chart data yet — press “Master again”.', chartNoMaster: 'Master is not ready yet.',
+    peakShort: 'peak',
     dlWav: 'Download WAV 24-bit', dlMp3: 'Download MP3 320', dlOrig: 'Download original',
     controlsTitle: 'Mastering controls',
     renderBtn: 'Master again', rendering: 'Mastering…', autoBtn: 'Auto settings',
@@ -217,6 +223,8 @@ const state = {
     // downloads
     downloading: null,
     downloadHideTimer: null,
+    // chart tab: 'tone' | 'wave' | 'level'
+    chartTab: 'tone',
   },
 };
 
@@ -1169,12 +1177,72 @@ function pathLine(points) {
   return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 }
 
+const CHART_TABS = ['tone', 'wave', 'level'];
+
+function setChartTab(tab) {
+  if (!CHART_TABS.includes(tab)) return;
+  state.editor.chartTab = tab;
+  updateChartTabs();
+  drawChart();
+}
+
+function updateChartTabs() {
+  const tab = CHART_TABS.includes(state.editor.chartTab) ? state.editor.chartTab : 'tone';
+  for (const btn of $$('.chart-tab')) btn.classList.toggle('active', btn.dataset.chart === tab);
+  const target = $('[data-legend="target"]');
+  if (target) target.classList.toggle('hidden', tab !== 'tone');
+}
+
+function emptyChart(svg, W, H, text) {
+  svg.innerHTML = `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`
+    + `<text x="${(W / 2).toFixed(1)}" y="${(H / 2).toFixed(1)}" text-anchor="middle" font-size="12" fill="#8d98b2">${escapeXml(text)}</text>`;
+}
+
+function escapeXml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function timeAxis(parts, x0, x1, spanSec, top, bottom, labelY) {
+  const steps = 4;
+  for (let k = 0; k <= steps; k++) {
+    const frac = k / steps;
+    const x = x0 + frac * (x1 - x0);
+    parts.push(markerLine(x, top, x, bottom, 'rgba(255,255,255,0.07)', true));
+    const anchor = k === 0 ? 'start' : k === steps ? 'end' : 'middle';
+    parts.push(`<text x="${x.toFixed(1)}" y="${labelY}" text-anchor="${anchor}" font-size="10" fill="#7f8aa3">${fmtDur(spanSec * frac)}</text>`);
+  }
+}
+
+function chartSpan(p) {
+  const src = p.source || {};
+  const m = p.files ? p.master : null;
+  return Math.max(
+    Number(p.duration) || 0,
+    Number(src.analyzedSeconds) || 0,
+    Number(m?.analyzedSeconds) || 0,
+    0.5,
+  );
+}
+
 function drawChart() {
   const svg = $('#toneChart');
   const p = state.editor.project;
-  const src = p?.source;
-  if (!src?.bandsNorm?.length) { svg.innerHTML = ''; return; }
-  const W = 640, H = 220, padL = 34, padR = 12, padT = 12, padB = 24;
+  if (!svg) return;
+  if (!p) { svg.innerHTML = ''; return; }
+  const W = Math.max(320, Math.round(svg.clientWidth || svg.parentElement?.clientWidth || 640));
+  const H = 220;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  updateChartTabs();
+  const tab = state.editor.chartTab || 'tone';
+  if (tab === 'wave') drawWaveChart(svg, p, W, H);
+  else if (tab === 'level') drawLevelChart(svg, p, W, H);
+  else drawToneChart(svg, p, W, H);
+}
+
+function drawToneChart(svg, p, W, H) {
+  const src = p.source;
+  if (!src?.bandsNorm?.length) { emptyChart(svg, W, H, t('st_analyze')); return; }
+  const padL = 34, padR = 12, padT = 12, padB = 24;
   const N = src.bandsNorm.length;
   const yMin = -26, yMax = 20;
   const X = (i) => padL + (i / (N - 1)) * (W - padL - padR);
@@ -1205,6 +1273,103 @@ function drawChart() {
     const area = `${pathLine([...mPts, [X(N - 1), Y(yMin)], [X(0), Y(yMin)]])}`;
     parts.push(`<polygon points="${area}" fill="rgba(34,211,238,0.09)"/>`);
     parts.push(`<polyline points="${pathLine(mPts)}" fill="none" stroke="#22d3ee" stroke-width="2.6" stroke-linejoin="round"/>`);
+  }
+  svg.innerHTML = parts.join('');
+}
+
+// Two waveform lanes (source on top, master below), mirrored around the centre line,
+// with a shared dBFS full-scale height so the loudness gain is visible.
+function drawWaveChart(svg, p, W, H) {
+  const src = p.source;
+  const m = p.files ? p.master : null;
+  const srcPeaks = Array.isArray(src?.wavePeaks) ? src.wavePeaks : null;
+  const mPeaks = Array.isArray(m?.wavePeaks) ? m.wavePeaks : null;
+  if (!srcPeaks) { emptyChart(svg, W, H, t('chartNoData')); return; }
+  const padL = 12, padR = 12, padT = 6, padB = 22, gap = 8;
+  const laneH = (H - padT - padB - gap) / 2;
+  const plotW = W - padL - padR;
+  const span = chartSpan(p);
+  const parts = [];
+  parts.push('<defs><linearGradient id="mlWaveMaster" x1="0" y1="0" x2="0" y2="1">'
+    + '<stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#7c8cff"/></linearGradient></defs>');
+  parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`);
+  timeAxis(parts, padL, W - padR, span, padT, H - padB, H - 7);
+
+  const lanes = [
+    { top: padT, peaks: srcPeaks, seconds: Number(src.analyzedSeconds) || span, fill: '#98a3ba', label: t('legendSource'), empty: t('chartNoData') },
+    {
+      top: padT + laneH + gap, peaks: mPeaks, seconds: Number(m?.analyzedSeconds) || span,
+      fill: 'url(#mlWaveMaster)', label: t('legendMaster'), empty: t('chartNoMaster'),
+    },
+  ];
+  for (const lane of lanes) {
+    const cy = lane.top + laneH / 2;
+    parts.push(`<rect x="${padL}" y="${lane.top.toFixed(1)}" width="${plotW}" height="${laneH.toFixed(1)}" rx="8" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.06)"/>`);
+    parts.push(markerLine(padL, cy, W - padR, cy, 'rgba(255,255,255,0.09)', false));
+    if (!lane.peaks?.length) {
+      parts.push(`<text x="${(padL + plotW / 2).toFixed(1)}" y="${(cy + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#8d98b2">${escapeXml(lane.empty)}</text>`);
+      continue;
+    }
+    const n = lane.peaks.length;
+    const dataW = plotW * Math.min(1, (lane.seconds || span) / span);
+    const half = laneH / 2 - 5;
+    const barW = Math.max(1, (dataW / n) * 0.72);
+    let maxPeak = 0;
+    for (const pk of lane.peaks) if (pk > maxPeak) maxPeak = pk;
+    const isGrad = lane.fill.startsWith('url');
+    for (let i = 0; i < n; i++) {
+      const pk = clamp(Number(lane.peaks[i]) || 0, 0, 1);
+      const h = Math.max(0.6, pk * half);
+      const x = padL + ((i + 0.5) / n) * dataW - barW / 2;
+      parts.push(`<rect x="${x.toFixed(1)}" y="${(cy - h).toFixed(1)}" width="${barW.toFixed(2)}" height="${(2 * h).toFixed(1)}" rx="0.8" fill="${lane.fill}" opacity="${isGrad ? 0.95 : 0.8}"/>`);
+    }
+    const peakDb = maxPeak > 0 ? 20 * Math.log10(maxPeak) : -99;
+    const label = `${lane.label} · ${t('peakShort')} ${peakDb.toFixed(1)} dBFS`;
+    const labelW = Math.min(plotW - 16, label.length * 5.8 + 14);
+    parts.push(`<rect x="${padL + 5}" y="${(lane.top + 4).toFixed(1)}" width="${labelW.toFixed(1)}" height="15" rx="5" fill="rgba(9,12,22,0.72)"/>`);
+    parts.push(`<text x="${padL + 11}" y="${(lane.top + 14.5).toFixed(1)}" font-size="10" font-weight="600" fill="#dbe3f3">${escapeXml(label)}</text>`);
+  }
+  svg.innerHTML = parts.join('');
+}
+
+// RMS level (dBFS) over time for the source and the master.
+function drawLevelChart(svg, p, W, H) {
+  const src = p.source;
+  const m = p.files ? p.master : null;
+  const srcLv = Array.isArray(src?.levelDb) ? src.levelDb : null;
+  const mLv = Array.isArray(m?.levelDb) ? m.levelDb : null;
+  if (!srcLv) { emptyChart(svg, W, H, t('chartNoData')); return; }
+  const padL = 40, padR = 12, padT = 14, padB = 22;
+  const yMin = -60, yMax = 0;
+  const plotW = W - padL - padR;
+  const span = chartSpan(p);
+  const Y = (v) => padT + ((yMax - clamp(v, yMin, yMax)) / (yMax - yMin)) * (H - padT - padB);
+  const parts = [];
+  parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`);
+  for (const v of [0, -12, -24, -36, -48, -60]) {
+    const y = Y(v);
+    parts.push(markerLine(padL, y, W - padR, y, 'rgba(255,255,255,0.08)', false));
+    parts.push(`<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#7f8aa3">${v === 0 ? '0' : `−${Math.abs(v)}`}</text>`);
+  }
+  parts.push(`<text x="${W - padR}" y="${padT - 4}" text-anchor="end" font-size="9" fill="#7f8aa3">dBFS</text>`);
+  timeAxis(parts, padL, W - padR, span, padT, H - padB, H - 7);
+
+  const lineFor = (arr, seconds, color, width, fillArea) => {
+    const n = arr.length;
+    const dataW = plotW * Math.min(1, (seconds || span) / span);
+    const pts = arr.map((v, i) => [padL + ((i + 0.5) / n) * dataW, Y(Number(v) || yMin)]);
+    if (fillArea) {
+      const base = Y(yMin);
+      const area = pathLine([...pts, [pts[pts.length - 1][0], base], [pts[0][0], base]]);
+      parts.push(`<polygon points="${area}" fill="rgba(34,211,238,0.09)"/>`);
+    }
+    parts.push(`<polyline points="${pathLine(pts)}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" opacity="${fillArea ? 1 : 0.85}"/>`);
+  };
+  if (mLv) lineFor(mLv, Number(m.analyzedSeconds) || span, '#22d3ee', 2.4, true);
+  lineFor(srcLv, Number(src.analyzedSeconds) || span, '#98a3ba', 1.8, false);
+  if (!mLv) {
+    const note = p.status === 'done' ? t('chartNoData') : t('chartNoMaster');
+    parts.push(`<text x="${(padL + plotW / 2).toFixed(1)}" y="${(padT + 16).toFixed(1)}" text-anchor="middle" font-size="11" fill="#8d98b2">${escapeXml(note)}</text>`);
   }
   svg.innerHTML = parts.join('');
 }
@@ -1501,6 +1666,14 @@ function wireEvents() {
   $('#edDelete').addEventListener('click', () => { if (state.editor.project) deleteProject(state.editor.project); });
   $('#renderBtn').addEventListener('click', onRenderClick);
   $('#autoBtn').addEventListener('click', onAutoClick);
+  for (const btn of $$('.chart-tab')) btn.addEventListener('click', () => setChartTab(btn.dataset.chart));
+  let chartResizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(chartResizeTimer);
+    chartResizeTimer = setTimeout(() => {
+      if (state.editor.project && !$('#editor').classList.contains('hidden')) drawChart();
+    }, 150);
+  });
   $('#dlOrig').addEventListener('click', (e) => {
     if ($('#dlOrig').classList.contains('disabled')) e.preventDefault();
   });

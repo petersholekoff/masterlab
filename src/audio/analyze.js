@@ -226,6 +226,47 @@ export function spectrumFromPcm(samples, sampleRate, { isMono = false, channels 
   };
 }
 
+// Time-domain envelope for charts: peak amplitude and RMS level (dBFS) per time bucket.
+export function envelopeFromPcm(samples, sampleRate, channels = 2, buckets = 240) {
+  const frames = Math.floor(samples.length / channels);
+  if (frames <= 0) return { wavePeaks: [], levelDb: [], analyzedSeconds: 0 };
+  const wavePeaks = new Array(buckets).fill(0);
+  const levelDb = new Array(buckets).fill(-72);
+  for (let b = 0; b < buckets; b++) {
+    const start = Math.floor((b * frames) / buckets);
+    const end = Math.max(start + 1, Math.floor(((b + 1) * frames) / buckets));
+    let peak = 0;
+    let sumSq = 0;
+    let n = 0;
+    for (let i = start; i < Math.min(end, frames); i++) {
+      const idx = i * channels;
+      if (channels === 2) {
+        const l = samples[idx];
+        const r = samples[idx + 1];
+        const al = Math.abs(l);
+        const ar = Math.abs(r);
+        if (al > peak) peak = al;
+        if (ar > peak) peak = ar;
+        sumSq += (l * l + r * r) * 0.5;
+      } else {
+        const v = samples[idx];
+        const av = Math.abs(v);
+        if (av > peak) peak = av;
+        sumSq += v * v;
+      }
+      n++;
+    }
+    wavePeaks[b] = Math.round(Math.min(peak, 2) * 1000) / 1000;
+    const rms = n > 0 ? Math.sqrt(sumSq / n) : 0;
+    levelDb[b] = Math.round(Math.max(-72, 20 * Math.log10(rms + 1e-9)) * 10) / 10;
+  }
+  return {
+    wavePeaks,
+    levelDb,
+    analyzedSeconds: Math.round((frames / sampleRate) * 100) / 100,
+  };
+}
+
 export async function analyzeAudio(file, info = null) {
   const meta = info || await probe(file);
   const isMono = meta.channels === 1;
@@ -234,6 +275,7 @@ export async function analyzeAudio(file, info = null) {
     decodePcm(file, { channels: 2, sampleRate: ANALYSIS_SR }),
   ]);
   const spectrum = spectrumFromPcm(pcm.samples, pcm.sampleRate, { isMono, channels: 2 });
+  const envelope = envelopeFromPcm(pcm.samples, pcm.sampleRate, 2);
   return {
     duration: round2(meta.duration),
     sampleRate: meta.sampleRate,
@@ -242,6 +284,7 @@ export async function analyzeAudio(file, info = null) {
     bits: meta.bits,
     ...loudness,
     ...spectrum,
+    ...envelope,
   };
 }
 

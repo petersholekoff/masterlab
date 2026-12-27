@@ -71,6 +71,11 @@ async function processProject(id) {
       }
     } else {
       src = JSON.parse(p.analysis_json);
+      // Older projects were analysed before the chart envelope existed: refresh it.
+      if (!Array.isArray(src.wavePeaks) || !Array.isArray(src.levelDb)) {
+        src = await analyzeAudio(original, info);
+        updateProject(id, { analysis_json: JSON.stringify(src), duration: src.duration });
+      }
       params = JSON.parse(p.params_json || p.auto_params_json);
     }
 

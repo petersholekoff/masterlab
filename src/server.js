@@ -55,6 +55,7 @@ function audioInfo(a) {
     integratedLufs: a.integratedLufs, lra: a.lra, truePeakDb: a.truePeakDb, rmsDb: a.rmsDb,
     correlation: a.correlation, sideMidDb: a.sideMidDb, isMono: a.isMono,
     centers: a.centers, bandsNorm: a.bandsNorm,
+    wavePeaks: a.wavePeaks || null, levelDb: a.levelDb || null, analyzedSeconds: a.analyzedSeconds || null,
   };
 }
 

@@ -16,6 +16,7 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
 - **Ready-to-publish files** — `WAV pcm_s24le` (keeps the source sample rate) + `MP3 320 kbps`; the original is never modified.
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
+- **Graphs for source and master** — three tabs in the editor: tonal balance (source / master / target curves), waveform lanes (source vs master peaks in dBFS) and RMS loudness over time, all drawn locally as SVG without external libraries.
 - **Two languages** — Bulgarian and English interface.
 
 ## Quick start
@@ -46,6 +47,7 @@ npm run calibrate -- ./masters   # recalculate the tonal target curve from a fol
    - `ffmpeg ebur128=peak=true` + `astats` → integrated LUFS, LRA, true peak, RMS.
    - Decoding to PCM and an in-house FFT (8192, Hann, 50% overlap, silence gate) → long-term spectrum in 29 1/3-octave bands (25 Hz … 16 kHz).
    - Stereo statistics: correlation, mid/side ratio (S/M dB), whether the source is mono.
+   - Time-domain envelope: 240 peak and RMS-level buckets for the waveform and loudness-over-time graphs.
 2. **Parameter calculation** (`src/audio/params.js`)
    - *Auto*: tonal curve = 0.8 × (target curve − source spectrum), clamped to ±4 dB; compression from LRA; loudness and ceiling from the selected preset.
      The built-in target curve is calibrated from 19 finished masters (`scripts/calibrate-target.mjs`).
