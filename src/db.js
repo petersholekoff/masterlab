@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixOriginalName } from './names.js';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA_DIR = process.env.MASTERLAB_DATA || join(ROOT, 'data');
@@ -65,6 +66,22 @@ db.prepare(`
   INSERT OR IGNORE INTO users (id, email, name, password_hash, lang, created_at)
   VALUES (0, 'guest@local', 'Гост', '!', 'bg', ?)
 `).run(new Date().toISOString());
+
+// One-time repair of filenames that were stored as mojibake (UTF-8 read as Latin-1).
+{
+  const rows = db.prepare('SELECT id, title, original_name, ref_name FROM projects').all();
+  const upd = db.prepare('UPDATE projects SET title = ?, original_name = ?, ref_name = ? WHERE id = ?');
+  for (const r of rows) {
+    const newOrig = fixOriginalName(r.original_name);
+    const newRef = r.ref_name ? fixOriginalName(r.ref_name) : r.ref_name;
+    const oldBase = String(r.original_name || '').replace(/\.[^.]+$/, '');
+    const newBase = String(newOrig || '').replace(/\.[^.]+$/, '');
+    const newTitle = r.title === oldBase ? newBase : fixOriginalName(r.title);
+    if (newOrig !== r.original_name || newRef !== r.ref_name || newTitle !== r.title) {
+      upd.run(newTitle, newOrig, newRef, r.id);
+    }
+  }
+}
 
 const PROJECT_FIELDS = new Set([
   'title', 'ref_name', 'ref_path', 'meta_json', 'preset', 'mode', 'status', 'stage',

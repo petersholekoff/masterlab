@@ -12,6 +12,7 @@ import {
   authMiddleware, requireAuth, registerHandler, loginHandler, logoutHandler,
 } from './auth.js';
 import { probe } from './audio/analyze.js';
+import { fixOriginalName } from './names.js';
 import { PRESETS, sanitizeParams } from './audio/params.js';
 import { enqueueProject, recoverJobs, removeProjectFiles, queueState } from './jobs.js';
 
@@ -211,7 +212,9 @@ async function handleCreateProject(req, res) {
   }
 
   const id = randomBytes(9).toString('base64url');
-  const origBase = basename(file.originalname || 'song', extname(file.originalname || '')).trim();
+  const originalName = fixOriginalName(file.originalname || file.filename);
+  const refName = ref ? fixOriginalName(ref.originalname || 'reference') : null;
+  const origBase = basename(originalName || 'song', extname(originalName || '')).trim();
   const title = String(body.title || '').trim().slice(0, 120) || origBase.slice(0, 120) || 'Без заглавие';
   const now = new Date().toISOString();
   db.prepare(`
@@ -219,8 +222,8 @@ async function handleCreateProject(req, res) {
       meta_json, preset, mode, status, stage, duration, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, ?)
   `).run(
-    id, req.user.id, title, file.originalname || file.filename, file.filename,
-    ref ? (ref.originalname || 'reference') : null, ref ? ref.filename : null,
+    id, req.user.id, title, originalName, file.filename,
+    refName, ref ? ref.filename : null,
     JSON.stringify(info), preset, ref ? 'reference' : 'auto', info.duration, now, now,
   );
   enqueueProject(id);
