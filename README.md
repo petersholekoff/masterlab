@@ -14,7 +14,8 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **A/B player** — the original and the master play in sync; switch with the buttons or the `A` / `B` keys (`Space` for play/pause).
 - **Projects & history** — project list, re-master with new settings, delete.
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
-- **Ready-to-publish files** — the master is delivered in the uploaded format (WAV → 24-bit WAV, MP3 → MP3 320, FLAC → 24-bit FLAC, AIFF → 24-bit AIFF, M4A/AAC, OGG Vorbis, Opus), plus 24-bit WAV and MP3 320 as alternatives. The original upload is never modified and can be downloaded untouched.
+- **Ready-to-publish files** — the master is delivered first in the uploaded format **including its bit depth**: WAV 16-bit stays WAV 16-bit (with triangular dither), WAV 24 → WAV 24, WAV 32-bit float → 32-bit float, FLAC 16 → FLAC 16, FLAC 24 → FLAC 24, AIFF 16/24, MP3 320, M4A (AAC), OGG Vorbis, Opus. 24-bit WAV and MP3 320 are always offered as alternatives. The original upload is never modified and can be downloaded untouched.
+- **Clipping & distortion monitor** — compares the uploaded song and the master: clipped samples (%), flat-top runs, longest flat top, true peak and peak-to-loudness ratio (PLR) with a Clean / Watch / Distortion verdict. Clipped regions are painted red on the waveform graph.
 - **Output sample rate** — choose the source rate, standard rates (44.1 / 48 kHz) or Hi-Res / lower rates (88.2 / 96 / 192 kHz, 32 / 22.05 kHz). MP3 follows the chosen rate where the format allows it (up to 48 kHz).
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
 - **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. Existing projects get their graph data backfilled automatically on startup.
@@ -49,6 +50,7 @@ npm run calibrate -- ./masters   # recalculate the tonal target curve from a fol
    - Decoding to PCM and an in-house FFT (8192, Hann, 50% overlap, silence gate) → long-term spectrum in 29 1/3-octave bands (25 Hz … 16 kHz).
    - Stereo statistics: correlation, mid/side ratio (S/M dB), whether the source is mono.
    - Time-domain envelope: 240 peak and RMS-level buckets for the waveform and loudness-over-time graphs.
+   - Clipping detection: full-scale samples (≥ 0.999), flat-top runs of 3+ consecutive clipped frames, per-bucket clip flags for the waveform, and PLR (true peak − integrated LUFS).
 2. **Parameter calculation** (`src/audio/params.js`)
    - *Auto*: tonal curve = 0.8 × (target curve − source spectrum), clamped to ±4 dB; compression from LRA; loudness and ceiling from the selected preset.
      The built-in target curve is calibrated from 19 finished masters (`scripts/calibrate-target.mjs`).

@@ -6,13 +6,10 @@ import {
 } from './analyze.js';
 import { buildPreChain, lufsToLinear, mp3SampleRate, mp3Bitrate } from './params.js';
 
-// Native output: the mastered track is also delivered in the same format the song
-// was uploaded in. Lossless PCM formats keep 24-bit depth; lossy ones are re-encoded
-// from the 24-bit master with high bitrates.
+// Native output: the mastered track is delivered in the same format as the uploaded
+// song — including bit depth for PCM formats (WAV 16-bit stays WAV 16-bit, FLAC 16
+// stays FLAC 16, WAV 24/FLAC 24 stays 24, 32-bit float stays 32-bit float).
 const NATIVE_SPECS = {
-  '.flac': { ext: '.flac', label: 'FLAC 24-bit', args: ['-c:a', 'flac', '-compression_level', '8'] },
-  '.aiff': { ext: '.aiff', label: 'AIFF 24-bit', args: ['-c:a', 'pcm_s24be'] },
-  '.aif': { ext: '.aiff', label: 'AIFF 24-bit', args: ['-c:a', 'pcm_s24be'] },
   '.m4a': { ext: '.m4a', label: 'M4A (AAC)', args: ['-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart'] },
   '.aac': { ext: '.m4a', label: 'M4A (AAC)', args: ['-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart'] },
   '.ogg': { ext: '.ogg', label: 'OGG Vorbis', args: ['-c:a', 'libvorbis', '-q:a', '9'] },
@@ -20,13 +17,34 @@ const NATIVE_SPECS = {
   '.opus': { ext: '.opus', label: 'Opus', args: ['-c:a', 'libopus', '-b:a', '256k'] },
 };
 
-export function nativeOutputSpec(originalExt) {
+export function nativeOutputSpec(originalExt, srcBits = 16) {
   const e = String(originalExt || '').toLowerCase();
-  if (e === '.wav') return { ext: '.wav', label: 'WAV 24-bit', reuse: 'wav', args: null };
-  if (e === '.mp3') return { ext: '.mp3', label: 'MP3 320 kbps', reuse: 'mp3', args: null };
+  const bits = Number(srcBits) || 16;
+  if (e === '.mp3') return { ext: '.mp3', label: 'MP3 320 kbps', bits: null, reuse: 'mp3', args: null };
+  if (e === '.wav' || e === '.aiff' || e === '.aif') {
+    const aiff = e !== '.wav';
+    const fmt = aiff ? 'AIFF' : 'WAV';
+    const depth = bits <= 16 ? 16 : bits <= 24 ? 24 : 32;
+    const ext = aiff ? '.aiff' : '.wav';
+    const label = depth === 32 ? `${fmt} 32-bit float` : `${fmt} ${depth}-bit`;
+    if (!aiff && depth === 24) return { ext, label, bits: 24, reuse: 'wav', args: null };
+    const codec = depth === 16 ? (aiff ? 'pcm_s16be' : 'pcm_s16le')
+      : depth === 24 ? 'pcm_s24be' : (aiff ? 'pcm_f32be' : 'pcm_f32le');
+    const args = ['-c:a', codec];
+    // Triangular high-pass dither when reducing the 24-bit master to 16-bit PCM.
+    if (depth === 16) args.push('-af', 'aresample=osf=s16:dither_method=triangular_hp');
+    return { ext, label, bits: depth, reuse: null, args };
+  }
+  if (e === '.flac') {
+    const depth = bits <= 16 ? 16 : 24;
+    return {
+      ext: '.flac', label: `FLAC ${depth}-bit`, bits: depth, reuse: null,
+      args: ['-c:a', 'flac', '-compression_level', '8', '-sample_fmt', depth === 16 ? 's16' : 's32'],
+    };
+  }
   const spec = NATIVE_SPECS[e];
-  if (!spec) return { ext: '.wav', label: 'WAV 24-bit', reuse: 'wav', args: null };
-  return { ext: spec.ext, label: spec.label, reuse: null, args: spec.args };
+  if (!spec) return { ext: '.wav', label: 'WAV 24-bit', bits: 24, reuse: 'wav', args: null };
+  return { ext: spec.ext, label: spec.label, bits: null, reuse: null, args: spec.args };
 }
 
 /**
@@ -35,12 +53,15 @@ export function nativeOutputSpec(originalExt) {
  * target is reached (within tolerance).
  */
 export async function renderMaster({
-  original, info, srcAnalysis, params, outWav, outMp3, sourceExt = '.wav', title = '', onStage = async () => {},
+  original, info, srcAnalysis, params, outWav, outMp3, sourceExt = '.wav', sourceBits = 16, title = '', onStage = async () => {},
 }) {
   const work = await mkdtemp(join(tmpdir(), 'masterlab-'));
   const prePath = join(work, 'pre.wav');
-  const nativeSpec = nativeOutputSpec(sourceExt);
-  const outNative = nativeSpec.reuse ? null : outWav.replace(/\.wav$/i, '') + nativeSpec.ext;
+  const nativeSpec = nativeOutputSpec(sourceExt, sourceBits);
+  // 16-bit / 32-bit float WAV natives live next to the 24-bit master WAV, not on top of it.
+  const nativeSuffix = nativeSpec.ext === '.wav' && nativeSpec.bits && nativeSpec.bits !== 24
+    ? `_${nativeSpec.bits}bit` : '';
+  const outNative = nativeSpec.reuse ? null : outWav.replace(/\.wav$/i, '') + nativeSuffix + nativeSpec.ext;
   try {
     const { filter, outSr, outChannels } = buildPreChain(params, srcAnalysis, info);
     await onStage('eq');
@@ -123,7 +144,7 @@ export async function renderMaster({
     return {
       final, pre, analysis, attempts, history, outSr, outChannels,
       mp3SampleRate: mSr,
-      native: { file: nativeFile, ext: nativeSpec.ext, label: nativeSpec.label },
+      native: { file: nativeFile, ext: nativeSpec.ext, label: nativeSpec.label, bits: nativeSpec.bits ?? null },
     };
   } finally {
     await rm(work, { recursive: true, force: true });

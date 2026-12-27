@@ -62,7 +62,10 @@ const I18N = {
     toneTitle: 'Тонален баланс', legendSource: 'Оригинал', legendMaster: 'Мастер', legendTarget: 'Цел',
     chartTone: 'Тонален баланс', chartWave: 'Вълнова форма', chartLevel: 'Сила във времето',
     chartNoData: 'Няма данни за графиката — натисни „Мастерирай отново“.', chartNoMaster: 'Мастерът още не е готов.',
-    peakShort: 'пик',
+    peakShort: 'пик', clipShort: 'клипинг',
+    qualityTitle: 'Клипинг и изкривявания', qClean: 'Чисто', qWarn: 'Внимание', qErr: 'Изкривяване',
+    qSrcClip: 'Клипинг — оригинал', qMasterClip: 'Клипинг — мастер', qTruePeak: 'True Peak',
+    qPlr: 'PLR (пик − сила)', qNone: 'няма', qFlatTop: 'плоски върхове', qRuns: 'серии',
     dlWav: 'Свали WAV 24-bit', dlMp3: 'Свали MP3 320', dlOrig: 'Свали оригинала',
     controlsTitle: 'Настройки на мастеринга',
     renderBtn: 'Мастерирай отново', rendering: 'Мастерира…', autoBtn: 'Авто настройки',
@@ -88,6 +91,7 @@ const I18N = {
     rateSource: 'Като източника', rateLowGroup: 'По-ниски', rateStdGroup: 'Стандартни', rateHiGroup: 'По-високи (Hi-Res)', rateLower: 'ниска',
     dlNativePrefix: 'Свали',
     fmtWav: 'WAV 24-bit', fmtMp3: 'MP3 320', fmtFlac: 'FLAC 24-bit', fmtAiff: 'AIFF 24-bit',
+    fmtWav16: 'WAV 16-bit', fmtWav32: 'WAV 32-bit float', fmtFlac16: 'FLAC 16-bit', fmtAiff16: 'AIFF 16-bit',
     fmtM4a: 'M4A (AAC)', fmtOgg: 'OGG Vorbis', fmtOpus: 'Opus',
     h_targetLufs: '−14 LUFS е стрийминг стандарт, −10 е плътен master, −8 е клуб.',
     h_ceiling: '−1.0 dBTP пази от изкривяване; 0 е максимално силно.',
@@ -154,7 +158,10 @@ const I18N = {
     toneTitle: 'Tonal balance', legendSource: 'Original', legendMaster: 'Master', legendTarget: 'Target',
     chartTone: 'Tone balance', chartWave: 'Waveform', chartLevel: 'Loudness over time',
     chartNoData: 'No chart data yet — press “Master again”.', chartNoMaster: 'Master is not ready yet.',
-    peakShort: 'peak',
+    peakShort: 'peak', clipShort: 'clipping',
+    qualityTitle: 'Clipping and distortion', qClean: 'Clean', qWarn: 'Watch', qErr: 'Distortion',
+    qSrcClip: 'Clipping — original', qMasterClip: 'Clipping — master', qTruePeak: 'True Peak',
+    qPlr: 'PLR (peak − loudness)', qNone: 'none', qFlatTop: 'flat tops', qRuns: 'runs',
     dlWav: 'Download WAV 24-bit', dlMp3: 'Download MP3 320', dlOrig: 'Download original',
     controlsTitle: 'Mastering controls',
     renderBtn: 'Master again', rendering: 'Mastering…', autoBtn: 'Auto settings',
@@ -180,6 +187,7 @@ const I18N = {
     rateSource: 'Same as source', rateLowGroup: 'Lower', rateStdGroup: 'Standard', rateHiGroup: 'Higher (Hi-Res)', rateLower: 'low',
     dlNativePrefix: 'Download',
     fmtWav: 'WAV 24-bit', fmtMp3: 'MP3 320', fmtFlac: 'FLAC 24-bit', fmtAiff: 'AIFF 24-bit',
+    fmtWav16: 'WAV 16-bit', fmtWav32: 'WAV 32-bit float', fmtFlac16: 'FLAC 16-bit', fmtAiff16: 'AIFF 16-bit',
     fmtM4a: 'M4A (AAC)', fmtOgg: 'OGG Vorbis', fmtOpus: 'Opus',
     h_targetLufs: '−14 LUFS is the streaming standard, −10 is a dense master, −8 is club level.',
     h_ceiling: '−1.0 dBTP guards against clipping; 0 is maximum loudness.',
@@ -919,6 +927,7 @@ function refreshEditor() {
 
   syncAudioSources();
   renderStats();
+  renderQuality();
   drawChart();
   renderDownloads();
   renderPresetChips();
@@ -1204,6 +1213,86 @@ function renderStats() {
   }
 }
 
+// ---- clipping / distortion report
+function fmtPct(v) {
+  const n = Number(v) || 0;
+  if (n === 0) return '0%';
+  if (n < 0.01) return '<0.01%';
+  return `${Number(n.toFixed(2))}%`;
+}
+
+function clipStatus(clip) {
+  if (!clip) return '';
+  if (clip.clippedPercent >= 0.5 || clip.flatTopPercent >= 0.25) return 'err';
+  if (clip.clippedPercent > 0 || clip.clipRuns > 0) return 'warn';
+  return 'ok';
+}
+
+function renderQuality() {
+  const card = $('#qualityCard');
+  const grid = $('#qualityGrid');
+  const verdict = $('#qualityVerdict');
+  const p = state.editor.project;
+  const params = state.editor.params || {};
+  const src = p.source;
+  const m = p.files ? p.master : null;
+  if (!src) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  grid.textContent = '';
+  const srcClip = src.clip;
+  if (!srcClip) {
+    verdict.className = 'badge';
+    verdict.textContent = '—';
+    grid.append(el('div', { class: 'q-empty', text: t('chartNoData') }));
+    return;
+  }
+  const items = [];
+  const add = (label, value, sub, status) => items.push({ label, value, sub, status });
+  const clipSub = (clip) => (clip.clippedPercent > 0 || clip.clipRuns > 0
+    ? `${t('qFlatTop')} ${fmtPct(clip.flatTopPercent)} · ${clip.clipRuns} ${t('qRuns')} · ${Number(clip.maxRunMs || 0)} ms`
+    : t('qNone'));
+
+  // 1. clipping baked into the uploaded source
+  add(t('qSrcClip'), fmtPct(srcClip.clippedPercent), clipSub(srcClip), clipStatus(srcClip));
+
+  // 2. clipping in the rendered master
+  const mClip = m?.clip || null;
+  if (m && mClip) {
+    add(t('qMasterClip'), fmtPct(mClip.clippedPercent), clipSub(mClip), clipStatus(mClip));
+  } else {
+    add(t('qMasterClip'), '—', t('chartNoMaster'), '');
+  }
+
+  // 3. true peak (inter-sample overs above 0 dBFS are a distortion risk)
+  const tp = m ? m.truePeakDb : src.truePeakDb;
+  const tpStatus = tp > 0.3 ? 'err' : tp > 0.05 ? 'warn' : 'ok';
+  add(t('qTruePeak'), `${Number(tp).toFixed(1)} dBTP`,
+    m ? `${t('ceilingShort')} ${Number(params.ceiling).toFixed(1)} · ${t('legendSource')} ${src.truePeakDb.toFixed(1)}` : t('legendSource'),
+    tpStatus);
+
+  // 4. peak-to-loudness ratio: too low means heavily squashed / distortion-prone
+  const srcPlr = srcClip.plr ?? (src.truePeakDb - src.integratedLufs);
+  const plr = (mClip?.plr ?? (m ? m.truePeakDb - m.integratedLufs : srcPlr));
+  const plrStatus = plr < 6 ? 'err' : plr < 8 ? 'warn' : 'ok';
+  add(t('qPlr'), `${Number(plr).toFixed(1)} dB`,
+    m ? `LRA ${src.lra.toFixed(1)} → ${m.lra.toFixed(1)} LU · ${t('legendSource')} ${Number(srcPlr).toFixed(1)} dB`
+      : `${t('legendSource')} · LRA ${src.lra.toFixed(1)} LU`,
+    m ? plrStatus : '');
+
+  const statuses = items.map((it) => it.status).filter(Boolean);
+  const worst = statuses.includes('err') ? 'err' : statuses.includes('warn') ? 'warn' : 'ok';
+  verdict.className = `badge ${worst}`;
+  verdict.textContent = worst === 'ok' ? t('qClean') : worst === 'warn' ? t('qWarn') : t('qErr');
+
+  for (const it of items) {
+    grid.append(el('div', { class: `q-item${it.status ? ` q-${it.status}` : ''}` },
+      el('div', { class: 'q-label', text: it.label }),
+      el('div', { class: 'q-value', text: it.value }),
+      it.sub ? el('div', { class: 'q-sub', text: it.sub }) : null,
+    ));
+  }
+}
+
 // ---- chart
 function markerLine(x1, y1, x2, y2, cls, dash) {
   return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${cls}" stroke-width="1"${dash ? ' stroke-dasharray="3 4"' : ''}/>`;
@@ -1331,10 +1420,15 @@ function drawWaveChart(svg, p, W, H) {
   timeAxis(parts, padL, W - padR, span, padT, H - padB, H - 7);
 
   const lanes = [
-    { top: padT, peaks: srcPeaks, seconds: Number(src.analyzedSeconds) || span, fill: '#98a3ba', label: t('legendSource'), empty: t('chartNoData') },
+    {
+      top: padT, peaks: srcPeaks, seconds: Number(src.analyzedSeconds) || span, fill: '#98a3ba',
+      label: t('legendSource'), empty: t('chartNoData'),
+      clip: src.clip || null, clipBuckets: src.clipBuckets || null,
+    },
     {
       top: padT + laneH + gap, peaks: mPeaks, seconds: Number(m?.analyzedSeconds) || span,
       fill: 'url(#mlWaveMaster)', label: t('legendMaster'), empty: t('chartNoMaster'),
+      clip: m?.clip || null, clipBuckets: m?.clipBuckets || null,
     },
   ];
   for (const lane of lanes) {
@@ -1352,14 +1446,22 @@ function drawWaveChart(svg, p, W, H) {
     let maxPeak = 0;
     for (const pk of lane.peaks) if (pk > maxPeak) maxPeak = pk;
     const isGrad = lane.fill.startsWith('url');
+    const clipFlags = Array.isArray(lane.clipBuckets) ? lane.clipBuckets : null;
     for (let i = 0; i < n; i++) {
       const pk = clamp(Number(lane.peaks[i]) || 0, 0, 1);
       const h = Math.max(0.6, pk * half);
       const x = padL + ((i + 0.5) / n) * dataW - barW / 2;
-      parts.push(`<rect x="${x.toFixed(1)}" y="${(cy - h).toFixed(1)}" width="${barW.toFixed(2)}" height="${(2 * h).toFixed(1)}" rx="0.8" fill="${lane.fill}" opacity="${isGrad ? 0.95 : 0.8}"/>`);
+      // Buckets that contain full-scale flat tops are painted red.
+      const isClip = !!(clipFlags && clipFlags[i]);
+      const fill = isClip ? '#fb7185' : lane.fill;
+      const opacity = isClip ? 0.95 : (isGrad ? 0.95 : 0.8);
+      parts.push(`<rect x="${x.toFixed(1)}" y="${(cy - h).toFixed(1)}" width="${barW.toFixed(2)}" height="${(2 * h).toFixed(1)}" rx="0.8" fill="${fill}" opacity="${opacity}"/>`);
     }
     const peakDb = maxPeak > 0 ? 20 * Math.log10(maxPeak) : -99;
-    const label = `${lane.label} · ${t('peakShort')} ${peakDb.toFixed(1)} dBFS`;
+    let label = `${lane.label} · ${t('peakShort')} ${peakDb.toFixed(1)} dBFS`;
+    if (lane.clip && lane.clip.clippedPercent > 0) {
+      label += ` · ${t('clipShort')} ${fmtPct(lane.clip.clippedPercent)}`;
+    }
     const labelW = Math.min(plotW - 16, label.length * 5.8 + 14);
     parts.push(`<rect x="${padL + 5}" y="${(lane.top + 4).toFixed(1)}" width="${labelW.toFixed(1)}" height="15" rx="5" fill="rgba(9,12,22,0.72)"/>`);
     parts.push(`<text x="${padL + 11}" y="${(lane.top + 14.5).toFixed(1)}" font-size="10" font-weight="600" fill="#dbe3f3">${escapeXml(label)}</text>`);
@@ -1429,6 +1531,13 @@ function setLinkState(a, enabled, href, text) {
   if (text !== undefined) a.textContent = text;
 }
 
+function nativeFormatLabel(ext, bits) {
+  if (ext === '.wav') return bits === 16 ? t('fmtWav16') : bits === 32 ? t('fmtWav32') : t('fmtWav');
+  if (ext === '.flac') return bits === 16 ? t('fmtFlac16') : t('fmtFlac');
+  if (ext === '.aiff') return bits === 16 ? t('fmtAiff16') : t('fmtAiff');
+  return t(FMT_LABELS[ext] || 'fmtWav');
+}
+
 function renderDownloads() {
   const p = state.editor.project;
   const f = p.files;
@@ -1440,10 +1549,12 @@ function renderDownloads() {
   const rate = p.master?.sampleRate || p.source?.sampleRate || 0;
   if (f) {
     const nativeExt = f.nativeExt || '.wav';
-    const nativeLabel = t(FMT_LABELS[nativeExt] || 'fmtWav');
+    const nativeBits = f.nativeBits ?? null;
+    const nativeLabel = nativeFormatLabel(nativeExt, nativeBits);
     const nativeText = `${t('dlNativePrefix')} ${nativeLabel} · ${fmtSr(rate)}${f.nativeBytes ? ` · ${fmtBytes(f.nativeBytes)}` : ''}`;
     setLinkState(dlNative, true, `/api/projects/${id}/audio/native?download=1&v=${f.version}`, nativeText);
-    if (nativeExt === '.wav') {
+    // The 24-bit WAV alternative is hidden only when the native output already is WAV 24-bit.
+    if (nativeExt === '.wav' && (nativeBits === 24 || nativeBits === null)) {
       dlWav.classList.add('hidden');
     } else {
       dlWav.classList.remove('hidden');
@@ -1458,7 +1569,7 @@ function renderDownloads() {
         `${t('dlMp3')}${f.mp3Bytes ? ` · ${fmtBytes(f.mp3Bytes)}` : ''}`);
     }
   } else {
-    const label = t(FMT_LABELS[srcExt] || 'fmtWav');
+    const label = nativeFormatLabel(srcExt, p.source?.bits ?? null);
     setLinkState(dlNative, false, '', `${t('dlNativePrefix')} ${label}${rate ? ` · ${fmtSr(rate)}` : ''}`);
     dlWav.classList.remove('hidden');
     dlMp3.classList.remove('hidden');
@@ -1646,10 +1757,21 @@ function onAutoClick() {
 }
 
 // ---- downloads with progress taskbar
-function safeDownloadName(title, ext) {
-  let base = String(title || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  if (!base) base = 'master';
-  return `${base} - master.${ext}`;
+function cleanBaseName(title) {
+  const base = String(title || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return base || 'master';
+}
+
+// Download filename for the mastered file of a given kind ('native' | 'wav' | 'mp3').
+function masterFileName(p, kind) {
+  const f = p.files || {};
+  const base = cleanBaseName(p.title || String(p.originalName || '').replace(/\.[^.]+$/, ''));
+  if (kind === 'mp3') return `${base} - master.mp3`;
+  if (kind === 'wav') return `${base} - master 24-bit.wav`;
+  const ext = (f.nativeExt || '.wav').replace(/^\./, '');
+  const bits = f.nativeBits;
+  const depth = (ext === 'wav' || ext === 'flac' || ext === 'aiff') && bits ? ` ${bits}-bit` : '';
+  return `${base} - master${depth}.${ext}`;
 }
 
 function setDownloadBar(pct, label, done = false) {
@@ -1687,7 +1809,7 @@ async function downloadWithProgress(kind) {
     : kind === 'wav'
       ? `/api/projects/${id}/audio/master.wav?download=1`
       : `/api/projects/${id}/audio/master.mp3?download=1`;
-  const filename = safeDownloadName(p.title || p.originalName.replace(/\.[^.]+$/, ''), ext);
+  const filename = masterFileName(p, kind);
   ed.downloading = kind;
   if (ed.downloadHideTimer) { clearTimeout(ed.downloadHideTimer); ed.downloadHideTimer = null; }
   const links = [$('#dlNative'), $('#dlWav'), $('#dlMp3')];

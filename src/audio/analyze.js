@@ -226,43 +226,80 @@ export function spectrumFromPcm(samples, sampleRate, { isMono = false, channels 
   };
 }
 
-// Time-domain envelope for charts: peak amplitude and RMS level (dBFS) per time bucket.
+// Time-domain envelope for charts and clipping detection: peak amplitude, RMS level
+// (dBFS) per time bucket, plus clipped-sample statistics and a per-bucket clip flag.
 export function envelopeFromPcm(samples, sampleRate, channels = 2, buckets = 240) {
   const frames = Math.floor(samples.length / channels);
-  if (frames <= 0) return { wavePeaks: [], levelDb: [], analyzedSeconds: 0 };
+  if (frames <= 0) {
+    return { wavePeaks: [], levelDb: [], clipBuckets: [], clip: null, analyzedSeconds: 0 };
+  }
+  const CLIP_LEVEL = 0.999; // ~ -0.009 dBFS: full-scale samples (hard clip / digital max)
   const wavePeaks = new Array(buckets).fill(0);
   const levelDb = new Array(buckets).fill(-72);
+  const clipBuckets = new Array(buckets).fill(0);
+  let clippedSamples = 0;
+  let runFrames = 0;
+  let clipRuns = 0;
+  let flatTopFrames = 0;
+  let maxRunFrames = 0;
+
   for (let b = 0; b < buckets; b++) {
     const start = Math.floor((b * frames) / buckets);
-    const end = Math.max(start + 1, Math.floor(((b + 1) * frames) / buckets));
+    const end = Math.min(frames, Math.max(start + 1, Math.floor(((b + 1) * frames) / buckets)));
     let peak = 0;
     let sumSq = 0;
     let n = 0;
-    for (let i = start; i < Math.min(end, frames); i++) {
+    let bucketClips = 0;
+    for (let i = start; i < end; i++) {
       const idx = i * channels;
+      let frameClipped = false;
       if (channels === 2) {
         const l = samples[idx];
         const r = samples[idx + 1];
         const al = Math.abs(l);
         const ar = Math.abs(r);
+        if (al >= CLIP_LEVEL) { clippedSamples++; bucketClips++; frameClipped = true; }
+        if (ar >= CLIP_LEVEL) { clippedSamples++; bucketClips++; frameClipped = true; }
         if (al > peak) peak = al;
         if (ar > peak) peak = ar;
         sumSq += (l * l + r * r) * 0.5;
       } else {
         const v = samples[idx];
         const av = Math.abs(v);
+        if (av >= CLIP_LEVEL) { clippedSamples++; bucketClips++; frameClipped = true; }
         if (av > peak) peak = av;
         sumSq += v * v;
       }
       n++;
+      if (frameClipped) {
+        runFrames++;
+        if (runFrames > maxRunFrames) maxRunFrames = runFrames;
+      } else if (runFrames > 0) {
+        // Flat tops of 3+ consecutive full-scale frames are hard clipping plateaus.
+        if (runFrames >= 3) { clipRuns++; flatTopFrames += runFrames; }
+        runFrames = 0;
+      }
     }
     wavePeaks[b] = Math.round(Math.min(peak, 2) * 1000) / 1000;
     const rms = n > 0 ? Math.sqrt(sumSq / n) : 0;
     levelDb[b] = Math.round(Math.max(-72, 20 * Math.log10(rms + 1e-9)) * 10) / 10;
+    clipBuckets[b] = bucketClips > 0 ? 1 : 0;
   }
+  if (runFrames >= 3) { clipRuns++; flatTopFrames += runFrames; }
+
+  const totalSamples = frames * channels;
   return {
     wavePeaks,
     levelDb,
+    clipBuckets,
+    clip: {
+      clippedSamples,
+      // Percent with 6 decimals: even a single clipped sample in a long song stays visible.
+      clippedPercent: Math.round((clippedSamples / totalSamples) * 1e8) / 1e6,
+      clipRuns,
+      flatTopPercent: Math.round((flatTopFrames / frames) * 1e8) / 1e6,
+      maxRunMs: Math.round((maxRunFrames / sampleRate) * 10000) / 100,
+    },
     analyzedSeconds: Math.round((frames / sampleRate) * 100) / 100,
   };
 }
@@ -282,7 +319,7 @@ export async function analyzeAudio(file, info = null) {
   ]);
   const spectrum = spectrumFromPcm(pcm.samples, pcm.sampleRate, { isMono, channels: 2 });
   const envelope = envelopeFromPcm(pcm.samples, pcm.sampleRate, 2);
-  return {
+  const result = {
     duration: round2(meta.duration),
     sampleRate: meta.sampleRate,
     channels: meta.channels,
@@ -292,6 +329,12 @@ export async function analyzeAudio(file, info = null) {
     ...spectrum,
     ...envelope,
   };
+  // Peak-to-loudness ratio: how much headroom sits between loudness and true peak.
+  // Very low values mean heavy limiting / risk of audible distortion.
+  if (result.clip) {
+    result.clip.plr = round2(result.truePeakDb - result.integratedLufs);
+  }
+  return result;
 }
 
 export function round2(v) { return Math.round(v * 100) / 100; }

@@ -71,8 +71,8 @@ async function processProject(id) {
       }
     } else {
       src = JSON.parse(p.analysis_json);
-      // Older projects were analysed before the chart envelope existed: refresh it.
-      if (!Array.isArray(src.wavePeaks) || !Array.isArray(src.levelDb)) {
+      // Older projects were analysed before the chart envelope / clip stats existed: refresh them.
+      if (!Array.isArray(src.wavePeaks) || !Array.isArray(src.levelDb) || !src.clip) {
         src = await analyzeAudio(original, info);
         updateProject(id, { analysis_json: JSON.stringify(src), duration: src.duration });
       }
@@ -89,6 +89,7 @@ async function processProject(id) {
       outWav: join(MASTER_DIR, outWav),
       outMp3: join(MASTER_DIR, outMp3),
       sourceExt: extname(p.original_path).toLowerCase(),
+      sourceBits: info.bits,
       title: p.title || p.original_name,
       onStage: async (s) => setStage(s),
     });
@@ -102,6 +103,7 @@ async function processProject(id) {
       master_wav: outWav,
       master_mp3: outMp3,
       master_native: result.native.file,
+      master_native_bits: result.native.bits ?? null,
       duration: result.analysis.duration,
     });
   } catch (err) {
@@ -116,6 +118,14 @@ async function processProject(id) {
   }
 }
 
+function needsEnvelope(a) {
+  if (!a) return false;
+  if (!Array.isArray(a.wavePeaks) || !Array.isArray(a.levelDb) || !a.clip) return true;
+  // Inconsistent clip data from earlier rounds (clipped buckets but 0% count).
+  if (a.clip.clippedPercent === 0 && a.clip.clipRuns === 0 && Array.isArray(a.clipBuckets) && a.clipBuckets.some(Boolean)) return true;
+  return false;
+}
+
 // Projects mastered before the waveform/loudness graphs existed have no envelope
 // in their stored analysis. Compute it once in the background (source + master).
 export async function backfillEnvelopes() {
@@ -127,14 +137,18 @@ export async function backfillEnvelopes() {
     const patch = {};
     try {
       const src = JSON.parse(r.analysis_json || 'null');
-      if (src && (!Array.isArray(src.wavePeaks) || !Array.isArray(src.levelDb))) {
+      if (src && needsEnvelope(src)) {
         const env = await analyzeEnvelope(join(UPLOAD_DIR, r.original_path));
-        patch.analysis_json = JSON.stringify({ ...src, ...env });
+        const merged = { ...src, ...env };
+        if (merged.clip) merged.clip.plr = Math.round((merged.truePeakDb - merged.integratedLufs) * 100) / 100;
+        patch.analysis_json = JSON.stringify(merged);
       }
       const master = r.master_analysis_json ? JSON.parse(r.master_analysis_json) : null;
-      if (master && r.master_wav && (!Array.isArray(master.wavePeaks) || !Array.isArray(master.levelDb))) {
+      if (master && r.master_wav && needsEnvelope(master)) {
         const env = await analyzeEnvelope(join(MASTER_DIR, r.master_wav));
-        patch.master_analysis_json = JSON.stringify({ ...master, ...env });
+        const merged = { ...master, ...env };
+        if (merged.clip) merged.clip.plr = Math.round((merged.truePeakDb - merged.integratedLufs) * 100) / 100;
+        patch.master_analysis_json = JSON.stringify(merged);
       }
       if (Object.keys(patch).length) {
         updateProject(r.id, patch);

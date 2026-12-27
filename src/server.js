@@ -57,6 +57,7 @@ function audioInfo(a) {
     correlation: a.correlation, sideMidDb: a.sideMidDb, isMono: a.isMono,
     centers: a.centers, bandsNorm: a.bandsNorm,
     wavePeaks: a.wavePeaks || null, levelDb: a.levelDb || null, analyzedSeconds: a.analyzedSeconds || null,
+    clip: a.clip || null, clipBuckets: a.clipBuckets || null,
   };
 }
 
@@ -96,11 +97,24 @@ function projectDTO(p) {
         mp3Bytes: fileSize(join(MASTER_DIR, p.master_mp3)),
         nativeBytes: fileSize(join(MASTER_DIR, nativeFile)),
         nativeExt: extname(nativeFile).toLowerCase(),
+        nativeBits: nativeBitsFor(p, nativeFile),
         originalBytes: fileSize(join(UPLOAD_DIR, p.original_path)),
         version: Date.parse(p.updated_at) || Date.now(),
       };
     })() : null,
   };
+}
+
+function nativeBitsFor(p, nativeFile) {
+  // The 24-bit WAV master itself (legacy native or WAV 24 sources).
+  if (nativeFile === p.master_wav) return 24;
+  if (p.master_native) return p.master_native_bits ?? null;
+  return null;
+}
+
+function masterSuffix(ext, bits) {
+  if ((ext === '.wav' || ext === '.flac' || ext === '.aiff') && bits) return ` - master ${bits}-bit${ext}`;
+  return ` - master${ext}`;
 }
 
 // Master file in the same format as the uploaded song (older projects fall back
@@ -301,13 +315,13 @@ app.get('/api/projects/:id/audio/:kind', requireAuth, (req, res) => {
     const useWav = kind === 'master.wav';
     path = join(MASTER_DIR, useWav ? p.master_wav : p.master_mp3);
     ext = useWav ? '.wav' : '.mp3';
-    name = safeFileName(p.title, p.original_name.replace(/\.[^.]+$/, ''), useWav ? ' - master.wav' : ' - master.mp3');
+    name = safeFileName(p.title, p.original_name.replace(/\.[^.]+$/, ''), useWav ? ' - master 24-bit.wav' : ' - master.mp3');
   } else if (kind === 'native' || kind === 'master.native') {
     if (p.status !== 'done' || !p.master_wav || !p.master_mp3) return res.status(404).json({ error: 'not_ready' });
     const nativeFile = nativeMasterFile(p);
     path = join(MASTER_DIR, nativeFile);
     ext = extname(nativeFile).toLowerCase();
-    name = safeFileName(p.title, p.original_name.replace(/\.[^.]+$/, ''), ` - master${ext}`);
+    name = safeFileName(p.title, p.original_name.replace(/\.[^.]+$/, ''), masterSuffix(ext, nativeBitsFor(p, nativeFile)));
   } else {
     return res.status(400).json({ error: 'bad_kind' });
   }
