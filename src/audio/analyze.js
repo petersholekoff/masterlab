@@ -267,6 +267,12 @@ export function envelopeFromPcm(samples, sampleRate, channels = 2, buckets = 240
   };
 }
 
+// Fast envelope-only pass (no loudness/FFT) used to backfill older projects.
+export async function analyzeEnvelope(file) {
+  const pcm = await decodePcm(file, { channels: 2, sampleRate: ANALYSIS_SR });
+  return envelopeFromPcm(pcm.samples, pcm.sampleRate, 2);
+}
+
 export async function analyzeAudio(file, info = null) {
   const meta = info || await probe(file);
   const isMono = meta.channels === 1;

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import {
   db, getProject, updateProject, UPLOAD_DIR, REF_DIR, MASTER_DIR,
 } from './db.js';
-import { probe, analyzeAudio } from './audio/analyze.js';
+import { probe, analyzeAudio, analyzeEnvelope } from './audio/analyze.js';
 import { autoParams, referenceParams } from './audio/params.js';
 import { renderMaster } from './audio/render.js';
 
@@ -112,6 +112,37 @@ async function processProject(id) {
   } finally {
     currentId = null;
   }
+}
+
+// Projects mastered before the waveform/loudness graphs existed have no envelope
+// in their stored analysis. Compute it once in the background (source + master).
+export async function backfillEnvelopes() {
+  const rows = db.prepare(
+    "SELECT id, analysis_json, master_analysis_json, original_path, master_wav FROM projects WHERE status = 'done'",
+  ).all();
+  let updated = 0;
+  for (const r of rows) {
+    const patch = {};
+    try {
+      const src = JSON.parse(r.analysis_json || 'null');
+      if (src && (!Array.isArray(src.wavePeaks) || !Array.isArray(src.levelDb))) {
+        const env = await analyzeEnvelope(join(UPLOAD_DIR, r.original_path));
+        patch.analysis_json = JSON.stringify({ ...src, ...env });
+      }
+      const master = r.master_analysis_json ? JSON.parse(r.master_analysis_json) : null;
+      if (master && r.master_wav && (!Array.isArray(master.wavePeaks) || !Array.isArray(master.levelDb))) {
+        const env = await analyzeEnvelope(join(MASTER_DIR, r.master_wav));
+        patch.master_analysis_json = JSON.stringify({ ...master, ...env });
+      }
+      if (Object.keys(patch).length) {
+        updateProject(r.id, patch);
+        updated++;
+      }
+    } catch (err) {
+      console.error(`[backfill ${r.id}]`, err.message);
+    }
+  }
+  return updated;
 }
 
 export function recoverJobs() {

@@ -16,7 +16,7 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
 - **Ready-to-publish files** — `WAV pcm_s24le` (keeps the source sample rate) + `MP3 320 kbps`; the original is never modified.
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
-- **Graphs for source and master** — three tabs in the editor: tonal balance (source / master / target curves), waveform lanes (source vs master peaks in dBFS) and RMS loudness over time, all drawn locally as SVG without external libraries.
+- **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. Existing projects get their graph data backfilled automatically on startup.
 - **Two languages** — Bulgarian and English interface.
 
 ## Quick start

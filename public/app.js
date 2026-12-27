@@ -223,8 +223,8 @@ const state = {
     // downloads
     downloading: null,
     downloadHideTimer: null,
-    // chart tab: 'tone' | 'wave' | 'level'
-    chartTab: 'tone',
+    // chart tab: 'wave' | 'tone' | 'level' (waveform is shown by default)
+    chartTab: 'wave',
   },
 };
 
@@ -1177,7 +1177,7 @@ function pathLine(points) {
   return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 }
 
-const CHART_TABS = ['tone', 'wave', 'level'];
+const CHART_TABS = ['wave', 'tone', 'level'];
 
 function setChartTab(tab) {
   if (!CHART_TABS.includes(tab)) return;
@@ -1187,7 +1187,7 @@ function setChartTab(tab) {
 }
 
 function updateChartTabs() {
-  const tab = CHART_TABS.includes(state.editor.chartTab) ? state.editor.chartTab : 'tone';
+  const tab = CHART_TABS.includes(state.editor.chartTab) ? state.editor.chartTab : 'wave';
   for (const btn of $$('.chart-tab')) btn.classList.toggle('active', btn.dataset.chart === tab);
   const target = $('[data-legend="target"]');
   if (target) target.classList.toggle('hidden', tab !== 'tone');
@@ -1233,7 +1233,7 @@ function drawChart() {
   const H = 220;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   updateChartTabs();
-  const tab = state.editor.chartTab || 'tone';
+  const tab = state.editor.chartTab || 'wave';
   if (tab === 'wave') drawWaveChart(svg, p, W, H);
   else if (tab === 'level') drawLevelChart(svg, p, W, H);
   else drawToneChart(svg, p, W, H);

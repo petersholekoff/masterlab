@@ -14,7 +14,7 @@ import {
 import { probe } from './audio/analyze.js';
 import { fixOriginalName } from './names.js';
 import { PRESETS, sanitizeParams } from './audio/params.js';
-import { enqueueProject, recoverJobs, removeProjectFiles, queueState } from './jobs.js';
+import { enqueueProject, recoverJobs, removeProjectFiles, queueState, backfillEnvelopes } from './jobs.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -327,4 +327,10 @@ const recovered = recoverJobs();
 app.listen(PORT, HOST, () => {
   console.log(`MasterLab listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(`data dir: ${DATA_DIR}; recovered jobs: ${recovered}`);
+  // Older projects get their waveform/loudness envelopes filled in without blocking startup.
+  setTimeout(() => {
+    backfillEnvelopes()
+      .then((n) => { if (n) console.log(`[backfill] envelopes added to ${n} project(s)`); })
+      .catch((err) => console.error('[backfill] failed:', err));
+  }, 800);
 });
