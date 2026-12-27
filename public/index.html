@@ -233,9 +233,10 @@
             </div>
 
             <div class="downloads" id="downloads">
-              <a id="dlWav" class="btn primary" href="#" download data-i18n="dlWav">Свали WAV 24-bit</a>
+              <a id="dlNative" class="btn primary disabled" href="#" download aria-disabled="true">Свали</a>
+              <a id="dlWav" class="btn" href="#" download data-i18n="dlWav">Свали WAV 24-bit</a>
               <a id="dlMp3" class="btn" href="#" download data-i18n="dlMp3">Свали MP3 320</a>
-              <a id="dlOrig" class="btn ghost small" href="#" download data-i18n="dlOrig">Свали оригинала</a>
+              <a id="dlOrig" class="btn ghost" href="#" download data-i18n="dlOrig">Свали оригинала</a>
               <div id="downloadProgress" class="taskbar hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                 <div class="taskbar-head"><span id="downloadProgressLabel"></span><span id="downloadProgressPct">0%</span></div>
                 <div class="progress"><div id="downloadProgressBar"></div></div>
@@ -248,6 +249,11 @@
               <h3 data-i18n="controlsTitle">Настройки на мастеринга</h3>
               <div class="presets" id="presetChips"></div>
               <div id="sliders"></div>
+              <div class="field rate-field">
+                <span data-i18n="p_outSampleRate">Дискретизация на изхода</span>
+                <select id="outRateSelect"></select>
+                <div class="hint" data-i18n="h_outSampleRate">По-високите честоти (Hi-Res) не добавят детайл, но са за Hi-Res плейъри; по-ниските правят по-малки файлове.</div>
+              </div>
               <div class="control-actions">
                 <button id="renderBtn" class="primary wide" type="button" data-i18n="renderBtn">Мастерирай отново</button>
                 <button id="autoBtn" class="ghost wide" type="button" data-i18n="autoBtn">Авто настройки</button>

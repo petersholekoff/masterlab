@@ -89,13 +89,26 @@ function projectDTO(p) {
     master: master ? audioInfo(master) : null,
     params,
     autoParams: auto,
-    files: hasMaster ? {
-      wavBytes: fileSize(join(MASTER_DIR, p.master_wav)),
-      mp3Bytes: fileSize(join(MASTER_DIR, p.master_mp3)),
-      originalBytes: fileSize(join(UPLOAD_DIR, p.original_path)),
-      version: Date.parse(p.updated_at) || Date.now(),
-    } : null,
+    files: hasMaster ? (() => {
+      const nativeFile = nativeMasterFile(p);
+      return {
+        wavBytes: fileSize(join(MASTER_DIR, p.master_wav)),
+        mp3Bytes: fileSize(join(MASTER_DIR, p.master_mp3)),
+        nativeBytes: fileSize(join(MASTER_DIR, nativeFile)),
+        nativeExt: extname(nativeFile).toLowerCase(),
+        originalBytes: fileSize(join(UPLOAD_DIR, p.original_path)),
+        version: Date.parse(p.updated_at) || Date.now(),
+      };
+    })() : null,
   };
+}
+
+// Master file in the same format as the uploaded song (older projects fall back
+// to WAV, or MP3 for MP3 sources).
+function nativeMasterFile(p) {
+  if (p.master_native) return p.master_native;
+  const ext = extname(p.original_path || '').toLowerCase();
+  return ext === '.mp3' ? p.master_mp3 : p.master_wav;
 }
 
 function projectListItem(p) {
@@ -289,6 +302,12 @@ app.get('/api/projects/:id/audio/:kind', requireAuth, (req, res) => {
     path = join(MASTER_DIR, useWav ? p.master_wav : p.master_mp3);
     ext = useWav ? '.wav' : '.mp3';
     name = safeFileName(p.title, p.original_name.replace(/\.[^.]+$/, ''), useWav ? ' - master.wav' : ' - master.mp3');
+  } else if (kind === 'native' || kind === 'master.native') {
+    if (p.status !== 'done' || !p.master_wav || !p.master_mp3) return res.status(404).json({ error: 'not_ready' });
+    const nativeFile = nativeMasterFile(p);
+    path = join(MASTER_DIR, nativeFile);
+    ext = extname(nativeFile).toLowerCase();
+    name = safeFileName(p.title, p.original_name.replace(/\.[^.]+$/, ''), ` - master${ext}`);
   } else {
     return res.status(400).json({ error: 'bad_kind' });
   }

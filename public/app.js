@@ -75,6 +75,7 @@ const I18N = {
     modeAuto: 'Авто', modeRef: 'По референция', refUsing: 'реф: {name}',
     st_queued: 'В опашката…', st_analyze: 'Анализ на песента…', st_prepare: 'Подготовка…',
     st_eq: 'Еквалайзер и компресия…', st_limit: 'Лимитер и сила…', st_mp3: 'Запис на MP3…',
+    st_native: 'Запис във формата на качения файл…',
     st_measure: 'Финален анализ…', st_done: 'Готово', st_error: 'Грешка', st_processing: 'Обработва се…',
     statLufs: 'Сила', statPeak: 'True Peak', statLra: 'Динамика (LRA)', statStereo: 'Стерео (S/M)', statFormat: 'Изходни файлове',
     inputShort: 'вход', targetShort: 'цел', ceilingShort: 'таван',
@@ -82,6 +83,12 @@ const I18N = {
     p_targetLufs: 'Целева сила (LUFS)', p_ceiling: 'Таван на върховете (dBTP)',
     p_low: 'Ниски (100 Hz)', p_mid: 'Средни (1 kHz)', p_high: 'Високи (10 kHz)',
     p_compress: 'Компресия', p_width: 'Стерео ширина', p_warmth: 'Топлина (сатурация)', p_highpass: 'Sub филтър (high-pass)',
+    p_outSampleRate: 'Дискретизация на изхода',
+    h_outSampleRate: 'По-високите честоти (Hi-Res) не добавят детайл, но стават за Hi-Res плейъри; по-ниските правят по-малки файлове.',
+    rateSource: 'Като източника', rateLowGroup: 'По-ниски', rateStdGroup: 'Стандартни', rateHiGroup: 'По-високи (Hi-Res)', rateLower: 'ниска',
+    dlNativePrefix: 'Свали',
+    fmtWav: 'WAV 24-bit', fmtMp3: 'MP3 320', fmtFlac: 'FLAC 24-bit', fmtAiff: 'AIFF 24-bit',
+    fmtM4a: 'M4A (AAC)', fmtOgg: 'OGG Vorbis', fmtOpus: 'Opus',
     h_targetLufs: '−14 LUFS е стрийминг стандарт, −10 е плътен master, −8 е клуб.',
     h_ceiling: '−1.0 dBTP пази от изкривяване; 0 е максимално силно.',
     h_low: 'Рафт около 100 Hz: повече тяга или по-чист микс.',
@@ -160,6 +167,7 @@ const I18N = {
     modeAuto: 'Auto', modeRef: 'Reference', refUsing: 'ref: {name}',
     st_queued: 'Queued…', st_analyze: 'Analysing the song…', st_prepare: 'Preparing…',
     st_eq: 'EQ and compression…', st_limit: 'Limiter and loudness…', st_mp3: 'Encoding MP3…',
+    st_native: 'Encoding in the uploaded format…',
     st_measure: 'Final analysis…', st_done: 'Done', st_error: 'Error', st_processing: 'Processing…',
     statLufs: 'Loudness', statPeak: 'True Peak', statLra: 'Dynamics (LRA)', statStereo: 'Stereo (S/M)', statFormat: 'Output files',
     inputShort: 'in', targetShort: 'target', ceilingShort: 'ceiling',
@@ -167,6 +175,12 @@ const I18N = {
     p_targetLufs: 'Target loudness (LUFS)', p_ceiling: 'True peak ceiling (dBTP)',
     p_low: 'Lows (100 Hz)', p_mid: 'Mids (1 kHz)', p_high: 'Highs (10 kHz)',
     p_compress: 'Compression', p_width: 'Stereo width', p_warmth: 'Warmth (saturation)', p_highpass: 'Sub filter (high-pass)',
+    p_outSampleRate: 'Output sample rate',
+    h_outSampleRate: 'Higher rates (Hi-Res) add no detail but suit Hi-Res players; lower rates make smaller files.',
+    rateSource: 'Same as source', rateLowGroup: 'Lower', rateStdGroup: 'Standard', rateHiGroup: 'Higher (Hi-Res)', rateLower: 'low',
+    dlNativePrefix: 'Download',
+    fmtWav: 'WAV 24-bit', fmtMp3: 'MP3 320', fmtFlac: 'FLAC 24-bit', fmtAiff: 'AIFF 24-bit',
+    fmtM4a: 'M4A (AAC)', fmtOgg: 'OGG Vorbis', fmtOpus: 'Opus',
     h_targetLufs: '−14 LUFS is the streaming standard, −10 is a dense master, −8 is club level.',
     h_ceiling: '−1.0 dBTP guards against clipping; 0 is maximum loudness.',
     h_low: 'Shelf around 100 Hz: more weight or a cleaner mix.',
@@ -235,9 +249,10 @@ const STAGE_RANGE = {
   analyze: [5, 24],
   prepare: [5, 12],
   eq: [24, 52],
-  limit: [52, 82],
-  mp3: [82, 90],
-  measure: [90, 99],
+  limit: [52, 80],
+  mp3: [80, 87],
+  native: [87, 93],
+  measure: [93, 99],
   done: [100, 100],
 };
 
@@ -260,6 +275,22 @@ function fmtBytes(b) {
   if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(b / 1024))} KB`;
 }
+function fmtSr(sr) {
+  const n = Number(sr);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `${Number((n / 1000).toFixed(2))} kHz`;
+}
+const FMT_LABELS = {
+  '.wav': 'fmtWav', '.mp3': 'fmtMp3', '.flac': 'fmtFlac', '.aiff': 'fmtAiff',
+  '.m4a': 'fmtM4a', '.ogg': 'fmtOgg', '.opus': 'fmtOpus',
+};
+const FMT_SHORT = {
+  '.wav': 'WAV', '.mp3': 'MP3', '.flac': 'FLAC', '.aiff': 'AIFF', '.m4a': 'M4A', '.ogg': 'OGG', '.opus': 'OPUS',
+};
+const AUDIO_MIME = {
+  wav: 'audio/wav', mp3: 'audio/mpeg', flac: 'audio/flac', aiff: 'audio/aiff',
+  m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg',
+};
 function fmtDate(iso) {
   try {
     return new Intl.DateTimeFormat(state.lang === 'bg' ? 'bg-BG' : 'en-GB', {
@@ -864,7 +895,7 @@ function refreshEditor() {
   const metaParts = [];
   metaParts.push(p.originalName);
   metaParts.push(fmtDur(p.duration));
-  if (src) metaParts.push(`${(src.sampleRate / 1000).toFixed(src.sampleRate % 1000 === 0 ? 0 : 1)} kHz · ${src.channels === 1 ? t('mono') : t('stereo')}`);
+  if (src) metaParts.push(`${fmtSr(src.sampleRate)} · ${src.channels === 1 ? t('mono') : t('stereo')}`);
   if (p.referenceName) metaParts.push(`${t('modeRef')} — ${t('refUsing', { name: p.referenceName })}`);
   $('#edMeta').textContent = metaParts.join(' · ');
   const badge = $('#edModeBadge');
@@ -1157,15 +1188,19 @@ function renderStats() {
   }
 
   if (m) {
+    const nativeExt = p.files?.nativeExt || '.wav';
+    const fmts = [nativeExt];
+    if (nativeExt !== '.wav') fmts.push('.wav');
+    if (nativeExt !== '.mp3') fmts.push('.mp3');
     grid.append(card(
       t('statFormat'),
-      'WAV 24 · MP3 320',
+      fmts.map((e) => FMT_SHORT[e] || 'WAV').join(' · '),
       '',
-      `${(m.sampleRate / 1000).toFixed(m.sampleRate % 1000 === 0 ? 0 : 1)} kHz · ${m.channels === 1 ? t('mono') : t('stereo')}`,
+      `${fmtSr(m.sampleRate)} · ${m.channels === 1 ? t('mono') : t('stereo')}`,
       'small-val ok',
     ));
   } else {
-    grid.append(card(t('statFormat'), '—', '', `${(src.sampleRate / 1000).toFixed(src.sampleRate % 1000 === 0 ? 0 : 1)} kHz · ${src.channels === 1 ? t('mono') : t('stereo')}`, 'small-val'));
+    grid.append(card(t('statFormat'), '—', '', `${fmtSr(src.sampleRate)} · ${src.channels === 1 ? t('mono') : t('stereo')}`, 'small-val'));
   }
 }
 
@@ -1375,27 +1410,60 @@ function drawLevelChart(svg, p, W, H) {
 }
 
 // ---- downloads
+function origExt(p) {
+  const n = String(p.originalName || '');
+  const i = n.lastIndexOf('.');
+  return i >= 0 ? n.slice(i).toLowerCase() : '.wav';
+}
+
+function setLinkState(a, enabled, href, text) {
+  a.classList.toggle('disabled', !enabled);
+  if (enabled) {
+    a.href = href;
+    a.removeAttribute('aria-disabled');
+    a.setAttribute('download', '');
+  } else {
+    a.removeAttribute('href');
+    a.setAttribute('aria-disabled', 'true');
+  }
+  if (text !== undefined) a.textContent = text;
+}
+
 function renderDownloads() {
   const p = state.editor.project;
   const f = p.files;
   const id = encodeURIComponent(p.id);
-  const dlWav = $('#dlWav'), dlMp3 = $('#dlMp3'), dlOrig = $('#dlOrig');
+  const dlNative = $('#dlNative'), dlWav = $('#dlWav'), dlMp3 = $('#dlMp3'), dlOrig = $('#dlOrig');
   dlOrig.href = `/api/projects/${id}/audio/original?download=1`;
   dlOrig.setAttribute('download', p.originalName || 'original');
+  const srcExt = origExt(p);
+  const rate = p.master?.sampleRate || p.source?.sampleRate || 0;
   if (f) {
-    dlWav.href = `/api/projects/${id}/audio/master.wav?download=1&v=${f.version}`;
-    dlMp3.href = `/api/projects/${id}/audio/master.mp3?download=1&v=${f.version}`;
-    dlWav.textContent = `${t('dlWav')}${f.wavBytes ? ` · ${fmtBytes(f.wavBytes)}` : ''}`;
-    dlMp3.textContent = `${t('dlMp3')}${f.mp3Bytes ? ` · ${fmtBytes(f.mp3Bytes)}` : ''}`;
-    dlWav.classList.remove('disabled'); dlMp3.classList.remove('disabled');
-    dlWav.removeAttribute('aria-disabled'); dlMp3.removeAttribute('aria-disabled');
-    dlWav.setAttribute('download', '');
-    dlMp3.setAttribute('download', '');
+    const nativeExt = f.nativeExt || '.wav';
+    const nativeLabel = t(FMT_LABELS[nativeExt] || 'fmtWav');
+    const nativeText = `${t('dlNativePrefix')} ${nativeLabel} · ${fmtSr(rate)}${f.nativeBytes ? ` · ${fmtBytes(f.nativeBytes)}` : ''}`;
+    setLinkState(dlNative, true, `/api/projects/${id}/audio/native?download=1&v=${f.version}`, nativeText);
+    if (nativeExt === '.wav') {
+      dlWav.classList.add('hidden');
+    } else {
+      dlWav.classList.remove('hidden');
+      setLinkState(dlWav, true, `/api/projects/${id}/audio/master.wav?download=1&v=${f.version}`,
+        `${t('dlWav')}${f.wavBytes ? ` · ${fmtBytes(f.wavBytes)}` : ''}`);
+    }
+    if (nativeExt === '.mp3') {
+      dlMp3.classList.add('hidden');
+    } else {
+      dlMp3.classList.remove('hidden');
+      setLinkState(dlMp3, true, `/api/projects/${id}/audio/master.mp3?download=1&v=${f.version}`,
+        `${t('dlMp3')}${f.mp3Bytes ? ` · ${fmtBytes(f.mp3Bytes)}` : ''}`);
+    }
   } else {
-    dlWav.removeAttribute('href'); dlMp3.removeAttribute('href');
-    dlWav.textContent = t('dlWav'); dlMp3.textContent = t('dlMp3');
-    dlWav.classList.add('disabled'); dlMp3.classList.add('disabled');
-    dlWav.setAttribute('aria-disabled', 'true'); dlMp3.setAttribute('aria-disabled', 'true');
+    const label = t(FMT_LABELS[srcExt] || 'fmtWav');
+    setLinkState(dlNative, false, '', `${t('dlNativePrefix')} ${label}${rate ? ` · ${fmtSr(rate)}` : ''}`);
+    dlWav.classList.remove('hidden');
+    dlMp3.classList.remove('hidden');
+    setLinkState(dlWav, false, '', t('dlWav'));
+    setLinkState(dlMp3, false, '', t('dlMp3'));
   }
 }
 
@@ -1470,6 +1538,55 @@ function syncSliders() {
     input.disabled = disabled;
     row.classList.toggle('disabled', disabled);
   }
+  renderRateSelect();
+}
+
+const RATE_OPTIONS = [
+  { value: 'source', group: 'source' },
+  { value: '22050', group: 'low' },
+  { value: '32000', group: 'low' },
+  { value: '44100', group: 'std' },
+  { value: '48000', group: 'std' },
+  { value: '88200', group: 'hi' },
+  { value: '96000', group: 'hi' },
+  { value: '192000', group: 'hi' },
+];
+
+function renderRateSelect() {
+  const sel = $('#outRateSelect');
+  const p = state.editor.project;
+  if (!sel || !p) return;
+  const params = state.editor.params || {};
+  const busy = busyStatus(p);
+  const srcSr = p.source?.sampleRate || p.master?.sampleRate || 44100;
+  const resolvedSr = srcSr < 44100 ? 44100 : Math.min(srcSr, 192000);
+  const current = String(params.outSampleRate ?? 'source');
+  sel.textContent = '';
+  const groupLabels = { low: t('rateLowGroup'), std: t('rateStdGroup'), hi: t('rateHiGroup') };
+  const els = {};
+  for (const opt of RATE_OPTIONS) {
+    let parent = sel;
+    if (opt.group !== 'source') {
+      if (!els[opt.group]) {
+        els[opt.group] = el('optgroup', { label: groupLabels[opt.group] });
+        sel.append(els[opt.group]);
+      }
+      parent = els[opt.group];
+    }
+    const n = Number(opt.value);
+    let label;
+    if (opt.value === 'source') label = `${t('rateSource')} (${fmtSr(resolvedSr)})`;
+    else if (opt.group === 'hi') label = `${fmtSr(n)} — Hi-Res`;
+    else if (opt.group === 'low') label = `${fmtSr(n)} — ${t('rateLower')}`;
+    else label = `${fmtSr(n)}${n === 44100 ? ' — CD' : ''}`;
+    parent.append(el('option', { value: opt.value, text: label }));
+  }
+  sel.value = RATE_OPTIONS.some((o) => o.value === current) ? current : 'source';
+  sel.disabled = busy;
+  sel.onchange = () => {
+    if (!state.editor.params) return;
+    state.editor.params.outSampleRate = sel.value;
+  };
 }
 
 function renderPresetChips() {
@@ -1563,14 +1680,17 @@ async function downloadWithProgress(kind) {
   const ed = state.editor;
   if (!p?.files || ed.downloading) return;
   const id = encodeURIComponent(p.id);
-  const url = kind === 'wav'
-    ? `/api/projects/${id}/audio/master.wav?download=1`
-    : `/api/projects/${id}/audio/master.mp3?download=1`;
-  const ext = kind === 'wav' ? 'wav' : 'mp3';
+  const nativeExt = (p.files.nativeExt || '.wav').replace(/^\./, '');
+  const ext = kind === 'native' ? nativeExt : kind;
+  const url = kind === 'native'
+    ? `/api/projects/${id}/audio/native?download=1`
+    : kind === 'wav'
+      ? `/api/projects/${id}/audio/master.wav?download=1`
+      : `/api/projects/${id}/audio/master.mp3?download=1`;
   const filename = safeDownloadName(p.title || p.originalName.replace(/\.[^.]+$/, ''), ext);
   ed.downloading = kind;
   if (ed.downloadHideTimer) { clearTimeout(ed.downloadHideTimer); ed.downloadHideTimer = null; }
-  const links = [$('#dlWav'), $('#dlMp3')];
+  const links = [$('#dlNative'), $('#dlWav'), $('#dlMp3')];
   for (const a of links) a.classList.add('busy');
   setDownloadBar(0, `${t('downloading')}: ${filename}`);
   let ok = false;
@@ -1589,7 +1709,7 @@ async function downloadWithProgress(kind) {
       const pct = total > 0 ? Math.min(99, (received / total) * 100) : 50;
       setDownloadBar(pct, `${t('downloading')}: ${filename}`);
     }
-    const blob = new Blob(chunks, { type: kind === 'wav' ? 'audio/wav' : 'audio/mpeg' });
+    const blob = new Blob(chunks, { type: AUDIO_MIME[ext] || 'application/octet-stream' });
     const objUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = objUrl;
@@ -1677,7 +1797,7 @@ function wireEvents() {
   $('#dlOrig').addEventListener('click', (e) => {
     if ($('#dlOrig').classList.contains('disabled')) e.preventDefault();
   });
-  for (const [sel, kind] of [['#dlWav', 'wav'], ['#dlMp3', 'mp3']]) {
+  for (const [sel, kind] of [['#dlNative', 'native'], ['#dlWav', 'wav'], ['#dlMp3', 'mp3']]) {
     $(sel).addEventListener('click', (e) => {
       const a = $(sel);
       if (a.classList.contains('disabled') || state.editor.downloading) { e.preventDefault(); return; }

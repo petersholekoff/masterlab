@@ -73,6 +73,7 @@ export function autoParams(src, presetId = 'loud') {
     width: 100,
     warmth: 0,
     highpass: 25,
+    outSampleRate: 'source',
     curve: autoCurve(src.bandsNorm),
   };
 }
@@ -96,6 +97,7 @@ export function referenceParams(src, ref) {
     width,
     warmth: 0,
     highpass: 25,
+    outSampleRate: 'source',
     curve: referenceCurve(src.bandsNorm, ref.bandsNorm),
     referenceName: ref.title || null,
   };
@@ -119,6 +121,10 @@ export function sanitizeParams(input, base) {
     width: Math.round(n(input.width, 50, 180, base.width)),
     warmth: Math.round(n(input.warmth, 0, 100, base.warmth)),
     highpass: Math.round(n(input.highpass, 0, 120, base.highpass)),
+    outSampleRate: (() => {
+      const v = String(input.outSampleRate ?? base.outSampleRate ?? 'source');
+      return OUTPUT_RATES.includes(v) ? v : 'source';
+    })(),
     curve: Array.isArray(base.curve) ? base.curve : new Array(N).fill(0),
   };
   if (out.mode === 'reference' && base.referenceName) out.referenceName = base.referenceName;
@@ -130,30 +136,50 @@ export function outputSampleRate(srcSr) {
   return Math.min(srcSr, 192000);
 }
 
+// Selectable output sample rates ("source" keeps the source rate, at least 44.1 kHz).
+export const OUTPUT_RATES = ['source', '22050', '32000', '44100', '48000', '88200', '96000', '192000'];
+
+export function resolveOutSampleRate(param, srcSr) {
+  const s = String(param ?? 'source');
+  if (s !== 'source' && OUTPUT_RATES.includes(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n) && n >= 8000) return n;
+  }
+  return outputSampleRate(srcSr);
+}
+
+const MP3_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
+
 export function mp3SampleRate(outSr) {
-  if (outSr >= 88200) return outSr % 48000 === 0 ? 48000 : 44100;
-  return outSr === 48000 ? 48000 : 44100;
+  if (MP3_RATES.includes(outSr)) return outSr;
+  return outSr % 48000 === 0 ? 48000 : 44100;
+}
+
+export function mp3Bitrate(mp3Sr) {
+  return mp3Sr <= 24000 ? '160k' : '320k';
 }
 
 const fmt = (v) => (Math.round(v * 100) / 100).toString();
 
-export function buildCurveFilter(curve) {
+export function buildCurveFilter(curve, sampleRate = 44100) {
   if (!Array.isArray(curve) || !curve.some((g) => Math.abs(g) >= 0.25)) return null;
   const entries = [];
   for (let i = 0; i < N; i++) entries.push(`entry(${BAND_CENTERS[i]},${fmt(curve[i])})`);
   entries.push(`entry(20000,${fmt(curve[N - 1])})`);
-  return `firequalizer=gain_entry='${entries.join(';')}':delay=0.05:accuracy=1:zero_phase=1`;
+  // firequalizer needs a minimum accuracy that grows with the sample rate.
+  const accuracy = sampleRate >= 176400 ? 5 : sampleRate >= 88200 ? 2 : 1;
+  return `firequalizer=gain_entry='${entries.join(';')}':delay=0.05:accuracy=${accuracy}:zero_phase=1`;
 }
 
 export function buildPreChain(params, src, meta) {
   const filters = [];
-  const outSr = outputSampleRate(meta.sampleRate);
+  const outSr = resolveOutSampleRate(params.outSampleRate, meta.sampleRate);
   if (outSr !== meta.sampleRate) filters.push(`aresample=${outSr}`);
   if (meta.channels > 2) filters.push('aformat=channel_layouts=stereo');
 
   if (params.highpass > 0) filters.push(`highpass=f=${params.highpass}:poles=2`);
 
-  const curveFilter = buildCurveFilter(params.curve);
+  const curveFilter = buildCurveFilter(params.curve, outSr);
   if (curveFilter) {
     filters.push(curveFilter);
     // firequalizer shifts the stream by its 50 ms group delay and pads the end

@@ -54,6 +54,7 @@ db.exec(`
     master_analysis_json TEXT,
     master_wav TEXT,
     master_mp3 TEXT,
+    master_native TEXT,
     duration REAL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -66,6 +67,12 @@ db.prepare(`
   INSERT OR IGNORE INTO users (id, email, name, password_hash, lang, created_at)
   VALUES (0, 'guest@local', 'Гост', '!', 'bg', ?)
 `).run(new Date().toISOString());
+
+// Schema upgrades for databases created by older versions.
+{
+  const cols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
+  if (!cols.includes('master_native')) db.exec('ALTER TABLE projects ADD COLUMN master_native TEXT');
+}
 
 // One-time repair of filenames that were stored as mojibake (UTF-8 read as Latin-1).
 {
@@ -86,7 +93,7 @@ db.prepare(`
 const PROJECT_FIELDS = new Set([
   'title', 'ref_name', 'ref_path', 'meta_json', 'preset', 'mode', 'status', 'stage',
   'error', 'analysis_json', 'ref_analysis_json', 'auto_params_json', 'params_json',
-  'master_analysis_json', 'master_wav', 'master_mp3', 'duration', 'updated_at',
+  'master_analysis_json', 'master_wav', 'master_mp3', 'master_native', 'duration', 'updated_at',
 ]);
 
 export function updateProject(id, fields) {

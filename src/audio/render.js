@@ -1,10 +1,33 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   FFMPEG, run, measureLoudness, analyzeAudio, clamp, round2,
 } from './analyze.js';
-import { buildPreChain, lufsToLinear, mp3SampleRate } from './params.js';
+import { buildPreChain, lufsToLinear, mp3SampleRate, mp3Bitrate } from './params.js';
+
+// Native output: the mastered track is also delivered in the same format the song
+// was uploaded in. Lossless PCM formats keep 24-bit depth; lossy ones are re-encoded
+// from the 24-bit master with high bitrates.
+const NATIVE_SPECS = {
+  '.flac': { ext: '.flac', label: 'FLAC 24-bit', args: ['-c:a', 'flac', '-compression_level', '8'] },
+  '.aiff': { ext: '.aiff', label: 'AIFF 24-bit', args: ['-c:a', 'pcm_s24be'] },
+  '.aif': { ext: '.aiff', label: 'AIFF 24-bit', args: ['-c:a', 'pcm_s24be'] },
+  '.m4a': { ext: '.m4a', label: 'M4A (AAC)', args: ['-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart'] },
+  '.aac': { ext: '.m4a', label: 'M4A (AAC)', args: ['-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart'] },
+  '.ogg': { ext: '.ogg', label: 'OGG Vorbis', args: ['-c:a', 'libvorbis', '-q:a', '9'] },
+  '.oga': { ext: '.ogg', label: 'OGG Vorbis', args: ['-c:a', 'libvorbis', '-q:a', '9'] },
+  '.opus': { ext: '.opus', label: 'Opus', args: ['-c:a', 'libopus', '-b:a', '256k'] },
+};
+
+export function nativeOutputSpec(originalExt) {
+  const e = String(originalExt || '').toLowerCase();
+  if (e === '.wav') return { ext: '.wav', label: 'WAV 24-bit', reuse: 'wav', args: null };
+  if (e === '.mp3') return { ext: '.mp3', label: 'MP3 320 kbps', reuse: 'mp3', args: null };
+  const spec = NATIVE_SPECS[e];
+  if (!spec) return { ext: '.wav', label: 'WAV 24-bit', reuse: 'wav', args: null };
+  return { ext: spec.ext, label: spec.label, reuse: null, args: spec.args };
+}
 
 /**
  * Renders a mastered WAV (24-bit) and MP3 (320 kbps) from the original file.
@@ -12,10 +35,12 @@ import { buildPreChain, lufsToLinear, mp3SampleRate } from './params.js';
  * target is reached (within tolerance).
  */
 export async function renderMaster({
-  original, info, srcAnalysis, params, outWav, outMp3, title = '', onStage = async () => {},
+  original, info, srcAnalysis, params, outWav, outMp3, sourceExt = '.wav', title = '', onStage = async () => {},
 }) {
   const work = await mkdtemp(join(tmpdir(), 'masterlab-'));
   const prePath = join(work, 'pre.wav');
+  const nativeSpec = nativeOutputSpec(sourceExt);
+  const outNative = nativeSpec.reuse ? null : outWav.replace(/\.wav$/i, '') + nativeSpec.ext;
   try {
     const { filter, outSr, outChannels } = buildPreChain(params, srcAnalysis, info);
     await onStage('eq');
@@ -68,18 +93,38 @@ export async function renderMaster({
     }
 
     await onStage('mp3');
+    const mSr = mp3SampleRate(outSr);
     await run(FFMPEG, [
       '-hide_banner', '-nostdin', '-v', 'error', '-y',
       '-i', outWav, '-vn', '-sn', '-dn',
-      '-ar', String(mp3SampleRate(outSr)), '-ac', String(outChannels),
-      '-c:a', 'libmp3lame', '-b:a', '320k',
+      '-ar', String(mSr), '-ac', String(outChannels),
+      '-c:a', 'libmp3lame', '-b:a', mp3Bitrate(mSr),
       '-metadata', `title=${title || ''}`, '-id3v2_version', '3',
       outMp3,
     ]);
 
+    // Mastered track in the uploaded format as well (FLAC, AIFF, M4A, OGG, Opus…).
+    if (outNative) {
+      await onStage('native');
+      await run(FFMPEG, [
+        '-hide_banner', '-nostdin', '-v', 'error', '-y',
+        '-i', outWav, '-vn', '-sn', '-dn',
+        '-ac', String(outChannels),
+        '-metadata', `title=${title || ''}`,
+        ...nativeSpec.args,
+        outNative,
+      ]);
+    }
+
     await onStage('measure');
     const analysis = await analyzeAudio(outWav);
-    return { final, pre, analysis, attempts, history, outSr, outChannels, mp3SampleRate: mp3SampleRate(outSr) };
+    const nativeFile = nativeSpec.reuse === 'wav' ? basename(outWav)
+      : nativeSpec.reuse === 'mp3' ? basename(outMp3) : basename(outNative);
+    return {
+      final, pre, analysis, attempts, history, outSr, outChannels,
+      mp3SampleRate: mSr,
+      native: { file: nativeFile, ext: nativeSpec.ext, label: nativeSpec.label },
+    };
   } finally {
     await rm(work, { recursive: true, force: true });
   }

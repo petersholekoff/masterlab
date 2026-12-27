@@ -358,6 +358,8 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .slider-top label { font-size: 0.86rem; font-weight: 600; }
 .slider-top output { font-size: 0.82rem; color: var(--accent-2); font-variant-numeric: tabular-nums; font-weight: 650; }
 .slider .hint { font-size: 0.74rem; color: var(--muted); margin-top: 0.1rem; line-height: 1.35; }
+.rate-field { margin-top: 0.3rem; margin-bottom: 0.2rem; }
+.rate-field .hint { font-size: 0.74rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; }
 .control-actions { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.9rem; }
 
 .footer { text-align: center; color: var(--muted); font-size: 0.82rem; padding: 2rem 1rem 2.4rem; border-top: 1px solid var(--line); margin-top: 2rem; }

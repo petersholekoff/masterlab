@@ -14,7 +14,8 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **A/B player** — the original and the master play in sync; switch with the buttons or the `A` / `B` keys (`Space` for play/pause).
 - **Projects & history** — project list, re-master with new settings, delete.
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
-- **Ready-to-publish files** — `WAV pcm_s24le` (keeps the source sample rate) + `MP3 320 kbps`; the original is never modified.
+- **Ready-to-publish files** — the master is delivered in the uploaded format (WAV → 24-bit WAV, MP3 → MP3 320, FLAC → 24-bit FLAC, AIFF → 24-bit AIFF, M4A/AAC, OGG Vorbis, Opus), plus 24-bit WAV and MP3 320 as alternatives. The original upload is never modified and can be downloaded untouched.
+- **Output sample rate** — choose the source rate, standard rates (44.1 / 48 kHz) or Hi-Res / lower rates (88.2 / 96 / 192 kHz, 32 / 22.05 kHz). MP3 follows the chosen rate where the format allows it (up to 48 kHz).
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
 - **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. Existing projects get their graph data backfilled automatically on startup.
 - **Two languages** — Bulgarian and English interface.
@@ -57,7 +58,7 @@ npm run calibrate -- ./masters   # recalculate the tonal target curve from a fol
 4. **Loudness and limiting** (`src/audio/render.js`)
    The pre-master is written as float WAV, measured, the exact gain to the target LUFS is applied and `alimiter` runs (5 ms lookahead, latency compensation).
    The result is measured again and gain/margin are corrected iteratively (up to 6 attempts) until LUFS is within ±0.2 LU and true peak ≤ ceiling.
-5. **Export**: 24-bit WAV + 320 kbps MP3 (libmp3lame), plus a final analysis for the chart and statistics.
+5. **Export**: 24-bit WAV + 320 kbps MP3 (libmp3lame) + the uploaded format (FLAC/AIFF/M4A/OGG/Opus) at the selected output sample rate, plus a final analysis for the charts and statistics.
 
 ### Presets
 
@@ -98,7 +99,7 @@ masterlab/
 | GET | `/api/projects/:id` | full project: analysis, reference, parameters, master, files |
 | POST | `/api/projects/:id/render` | re-master with new parameters (JSON) |
 | DELETE | `/api/projects/:id` | delete a project and its files |
-| GET | `/api/projects/:id/audio/original` · `reference` · `master` · `master.mp3` · `master.wav` | audio with Range support; `?download=1` to download |
+| GET | `/api/projects/:id/audio/original` · `reference` · `native` · `master` · `master.mp3` · `master.wav` | audio with Range support (`native` = master in the uploaded format); `?download=1` to download |
 
 ## Environment variables
 

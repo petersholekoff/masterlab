@@ -1,5 +1,5 @@
 import { unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import {
   db, getProject, updateProject, UPLOAD_DIR, REF_DIR, MASTER_DIR,
 } from './db.js';
@@ -88,6 +88,7 @@ async function processProject(id) {
       params,
       outWav: join(MASTER_DIR, outWav),
       outMp3: join(MASTER_DIR, outMp3),
+      sourceExt: extname(p.original_path).toLowerCase(),
       title: p.title || p.original_name,
       onStage: async (s) => setStage(s),
     });
@@ -100,6 +101,7 @@ async function processProject(id) {
       master_analysis_json: JSON.stringify(result.analysis),
       master_wav: outWav,
       master_mp3: outMp3,
+      master_native: result.native.file,
       duration: result.analysis.duration,
     });
   } catch (err) {
@@ -160,5 +162,6 @@ export async function removeProjectFiles(p) {
   if (p.ref_path) files.push(join(REF_DIR, p.ref_path));
   if (p.master_wav) files.push(join(MASTER_DIR, p.master_wav));
   if (p.master_mp3) files.push(join(MASTER_DIR, p.master_mp3));
+  if (p.master_native) files.push(join(MASTER_DIR, p.master_native));
   await Promise.all(files.map((f) => unlink(f).catch(() => {})));
 }
