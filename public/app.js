@@ -79,6 +79,7 @@ const I18N = {
     st_queued: 'В опашката…', st_analyze: 'Анализ на песента…', st_prepare: 'Подготовка…',
     st_eq: 'Еквалайзер и компресия…', st_limit: 'Лимитер и сила…', st_mp3: 'Запис на MP3…',
     st_native: 'Запис във формата на качения файл…',
+    lufsLimitNote: 'лимитерът стигна до предела',
     st_measure: 'Финален анализ…', st_done: 'Готово', st_error: 'Грешка', st_processing: 'Обработва се…',
     statLufs: 'Сила', statPeak: 'True Peak', statLra: 'Динамика (LRA)', statStereo: 'Стерео (S/M)', statFormat: 'Изходни файлове',
     inputShort: 'вход', targetShort: 'цел', ceilingShort: 'таван',
@@ -175,6 +176,7 @@ const I18N = {
     st_queued: 'Queued…', st_analyze: 'Analysing the song…', st_prepare: 'Preparing…',
     st_eq: 'EQ and compression…', st_limit: 'Limiter and loudness…', st_mp3: 'Encoding MP3…',
     st_native: 'Encoding in the uploaded format…',
+    lufsLimitNote: 'limiter at its limit',
     st_measure: 'Final analysis…', st_done: 'Done', st_error: 'Error', st_processing: 'Processing…',
     statLufs: 'Loudness', statPeak: 'True Peak', statLra: 'Dynamics (LRA)', statStereo: 'Stereo (S/M)', statFormat: 'Output files',
     inputShort: 'in', targetShort: 'target', ceilingShort: 'ceiling',
@@ -1159,12 +1161,14 @@ function renderStats() {
     sub ? el('div', { class: 'stat-sub', text: sub }) : null,
   );
 
-  const lufsOk = m && Math.abs(m.integratedLufs - params.targetLufs) <= 0.4;
+  const lufsDelta = m ? Math.abs(m.integratedLufs - params.targetLufs) : 0;
+  const lufsOk = m && lufsDelta <= 0.25;
   grid.append(card(
     t('statLufs'),
     m ? m.integratedLufs.toFixed(1) : '—',
     'LUFS',
-    `${t('inputShort')} ${src.integratedLufs.toFixed(1)} · ${t('targetShort')} ${Number(params.targetLufs).toFixed(1)}`,
+    `${t('inputShort')} ${src.integratedLufs.toFixed(1)} · ${t('targetShort')} ${Number(params.targetLufs).toFixed(1)}`
+      + (m && lufsDelta > 0.3 ? ` · ${t('lufsLimitNote')}` : ''),
     m ? (lufsOk ? 'ok' : 'warn') : '',
   ));
 

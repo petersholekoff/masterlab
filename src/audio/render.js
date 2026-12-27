@@ -81,8 +81,10 @@ export async function renderMaster({
     let marginDb = clamp(0.3 + Math.max(0, gainDb - 3) * 0.12, 0.3, 1.5);
     let final = null;
     let attempts = 0;
+    let prevLufs = null;
+    let stall = 0;
     const history = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {
       attempts++;
       await onStage('limit');
       const lim = lufsToLinear(params.ceiling, marginDb);
@@ -105,11 +107,25 @@ export async function renderMaster({
       const limiterActive = pre.truePeakDb + gainDb > params.ceiling;
       const doneTp = !limiterActive || (overTp <= 0.05 && overTp >= -0.3);
       if (doneI && doneTp) break;
+      // If extra gain twice in a row no longer raises loudness, the limiter has hit
+      // the material's ceiling (e.g. -6 LUFS requested with 0 dBTP): stop early.
+      if (limiterActive && errI > 0.2 && doneTp && prevLufs !== null && i >= 2) {
+        stall = final.integratedLufs - prevLufs < 0.02 ? stall + 1 : 0;
+        if (stall >= 2) break;
+      } else {
+        stall = 0;
+      }
+      prevLufs = final.integratedLufs;
       if (!doneTp) {
         if (overTp > 0.05) marginDb += overTp + 0.08;
         else marginDb = Math.max(0.1, marginDb + (overTp + 0.1) * 0.8);
       }
-      if (!doneI) gainDb += errI * (overTp > 0.05 ? 0.9 : 1);
+      if (!doneI) {
+        // With the limiter heavily engaged, part of each gain increase is eaten by
+        // limiting, so push a little harder when loudness is still too low.
+        const push = limiterActive && errI > 0.2 ? 1.4 : 1;
+        gainDb += errI * push * (overTp > 0.05 ? 0.9 : 1);
+      }
       if (marginDb > 6) marginDb = 6;
     }
 

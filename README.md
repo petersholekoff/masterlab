@@ -59,7 +59,7 @@ npm run calibrate -- ./masters   # recalculate the tonal target curve from a fol
    `highpass → firequalizer (tonal curve, zero-phase FIR, 50 ms delay, compensated to exact length) → bass / equalizer / treble → [saturation: volume drive → asoftclip tanh → compensation] → acompressor → extrastereo (width)`
 4. **Loudness and limiting** (`src/audio/render.js`)
    The pre-master is written as float WAV, measured, the exact gain to the target LUFS is applied and `alimiter` runs (5 ms lookahead, latency compensation).
-   The result is measured again and gain/margin are corrected iteratively (up to 6 attempts) until LUFS is within ±0.2 LU and true peak ≤ ceiling.
+   The result is measured again and gain/margin are corrected iteratively (up to 12 attempts, with extra push while the limiter is heavily engaged) until LUFS is within ±0.2 LU and true peak ≤ ceiling.
 5. **Export**: 24-bit WAV + 320 kbps MP3 (libmp3lame) + the uploaded format (FLAC/AIFF/M4A/OGG/Opus) at the selected output sample rate, plus a final analysis for the charts and statistics.
 
 ### Presets
