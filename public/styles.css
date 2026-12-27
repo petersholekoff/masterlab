@@ -428,6 +428,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
    Uses the host site's Dark Cinematic / Neon Arena palette and surfaces
    (bg #090B12, cards #171B26/#202634, cyan #00B8FF, red #FF3B45, gold #E5B84B). */
 body.embedded {
+  min-height: 0;
   --bg: #090B12;
   --bg-2: #0B0D14;
   --panel: #171B26;
@@ -484,6 +485,8 @@ body.embedded .player-card {
 @media (max-width: 1080px) {
   body.embedded .player-card { top: auto; }
 }
+/* embedded static transport: the host page scrolls, so the player scrolls with the content */
+body.embedded .player-card { position: static; top: auto; }
 
 /* buttons */
 body.embedded .primary,

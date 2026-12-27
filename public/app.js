@@ -1049,6 +1049,7 @@ function refreshEditor() {
   syncSliders();
   updateAbUI();
   renderProjects();
+  postEmbedHeight();
 }
 
 // ---- audio / A-B player
@@ -2275,6 +2276,35 @@ function wireChartSeek() {
 // Embedded inside another platform (iframe, e.g. AI Music Battle's /mastering):
 // the host page provides the header and authentication, so the standalone
 // landing, top bar and footer are hidden and the studio opens directly.
+// Embedded mode: report the document height to the host page so the iframe can grow
+// to its content and the host page (not the iframe) does the scrolling.
+let embedHeightRaf = 0;
+function postEmbedHeight() {
+  if (!EMBEDDED) return;
+  cancelAnimationFrame(embedHeightRaf);
+  embedHeightRaf = requestAnimationFrame(() => {
+    try {
+      // Body height (min-height is 0 in embedded CSS) equals the real content height,
+      // so the iframe can both grow and shrink to fit it.
+      const height = Math.ceil(Math.max(document.body.scrollHeight, document.body.getBoundingClientRect().height));
+      window.parent.postMessage({ type: 'ml-embed-height', height }, '*');
+    } catch { /* ignore */ }
+  });
+}
+
+function startEmbedHeightSync() {
+  if (!EMBEDDED) return;
+  postEmbedHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => postEmbedHeight());
+    ro.observe(document.body);
+    ro.observe(document.documentElement);
+  }
+  window.addEventListener('resize', postEmbedHeight);
+  window.addEventListener('load', postEmbedHeight);
+  window.setTimeout(postEmbedHeight, 300);
+}
+
 function isEmbedded() {
   try { return window.self !== window.top; } catch { return true; }
 }
@@ -2289,6 +2319,7 @@ async function init() {
     if (qLang && SUPPORTED_LANGS.includes(qLang) && (embedded || !localStorage.getItem('ml_lang'))) state.lang = qLang;
   } catch { /* ignore */ }
   if (embedded) document.body.classList.add('embedded');
+  if (embedded) startEmbedHeightSync();
   buildSliders();
   wireEvents();
   applyI18n();
