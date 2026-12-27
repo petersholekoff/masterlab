@@ -209,6 +209,8 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .chosen span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .chip-x { padding: 0.1rem 0.35rem; border-radius: 999px; font-size: 0.72rem; background: rgba(0, 0, 0, 0.3); }
 .chip-x:hover { background: rgba(248, 113, 113, 0.35); }
+.quota-info { margin: -0.2rem 0 0.7rem; color: var(--muted); }
+.quota-info.warn { color: var(--warn); font-weight: 600; }
 .progress { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-bottom: 0.7rem; }
 #uploadProgressBar, #edProgressBar, #downloadProgressBar {
   height: 100%; width: 0%; background: var(--grad); border-radius: 999px;

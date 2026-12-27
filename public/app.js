@@ -1,3 +1,4 @@
+import { EXTRA_I18N } from './i18n-extra.js';
 // MasterLab — front-end (vanilla ES module, no build step)
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -125,6 +126,10 @@ const I18N = {
     uploadingLabel: 'Качване на песента', uploadWait: 'Изчакване на сървъра…',
     downloading: 'Сваляне', downloadReady: 'Готово', downloadFailed: 'Свалянето не успя — пробвай пак.',
     msg_welcome: 'Добре дошъл в MasterLab!', msg_loggedOut: 'Излезе от профила си.',
+    preset_standard: 'Моят стандарт', preset_loud: 'Плътен', preset_streaming: 'Стрийминг', preset_club: 'Клуб', preset_dynamic: 'Динамичен',
+    presetHint_streaming: 'Стандарт за Spotify/YouTube', presetHint_club: 'Максимално силно и агресивно', presetHint_dynamic: 'Повече дъх и динамика',
+    quotaInfo: 'Днес: {used} от {limit} мастеринга', quotaExhausted: 'Дневният лимит е изчерпан — опитай отново утре.',
+    err_daily_limit: 'Дневният лимит за мастериране е изчерпан — опитай отново утре.',
   },
   en: {
     navFeatures: 'Features', navHow: 'How it works', navStudio: 'Studio',
@@ -228,15 +233,23 @@ const I18N = {
     uploadingLabel: 'Uploading the song', uploadWait: 'Waiting for the server…',
     downloading: 'Downloading', downloadReady: 'Done', downloadFailed: 'Download failed — please try again.',
     msg_welcome: 'Welcome to MasterLab!', msg_loggedOut: 'You have logged out.',
+    preset_standard: 'My standard', preset_loud: 'Dense', preset_streaming: 'Streaming', preset_club: 'Club', preset_dynamic: 'Dynamic',
+    presetHint_streaming: 'Spotify/YouTube standard', presetHint_club: 'Maximum loudness and punch', presetHint_dynamic: 'More breathing room and dynamics',
+    quotaInfo: 'Today: {used} of {limit} masterings', quotaExhausted: 'Daily limit reached — try again tomorrow.',
+    err_daily_limit: 'Daily mastering limit reached — try again tomorrow.',
   },
 };
+
+// Extra UI languages (hr, sl, sr, de, fr, es, pt, it, pl, sv, ru, uk) are merged in.
+for (const [code, dict] of Object.entries(EXTRA_I18N)) I18N[code] = dict;
+const SUPPORTED_LANGS = ['bg', 'en', ...Object.keys(EXTRA_I18N)];
 
 // True when the UI is embedded in the AI Music Battle site (iframe); switches the
 // chart palette to the host site's colours.
 let EMBEDDED = false;
 
 const state = {
-  lang: localStorage.getItem('ml_lang') === 'en' ? 'en' : 'bg',
+  lang: (() => { try { const v = localStorage.getItem('ml_lang'); return SUPPORTED_LANGS.includes(v) ? v : 'bg'; } catch { return 'bg'; } })(),
   user: null,
   config: { presets: [], maxUploadMb: 300, formats: [] },
   projects: [],
@@ -291,13 +304,13 @@ const STAGE_RANGE = {
 };
 
 function t(key, vars) {
-  let s = I18N[state.lang]?.[key] ?? I18N.bg[key] ?? key;
+  let s = I18N[state.lang]?.[key] ?? I18N.en?.[key] ?? I18N.bg?.[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }
 
-function presetName(p) { return state.lang === 'bg' ? p.nameBg : p.nameEn; }
-function presetHint(p) { return state.lang === 'bg' ? p.hintBg : p.hintEn; }
+function presetName(p) { return I18N[state.lang]?.[`preset_${p.id}`] ?? (state.lang === 'bg' ? p.nameBg : p.nameEn); }
+function presetHint(p) { return I18N[state.lang]?.[`presetHint_${p.id}`] ?? (state.lang === 'bg' ? p.hintBg : p.hintEn); }
 
 function fmtDur(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -336,7 +349,7 @@ function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function errText(code, fallback) {
   const key = `err_${code}`;
   const msg = I18N[state.lang]?.[key] ?? I18N.bg[key];
-  return msg ? t(key, { mb: state.config.maxUploadMb }) : (fallback || code || t('err_server'));
+  return msg ? t(key, { mb: state.config.maxUploadMb, limit: state.config.quota?.limit ?? 9 }) : (fallback || code || t('err_server'));
 }
 
 // ---------------------------------------------------------------- toast
@@ -398,6 +411,7 @@ function applyI18n() {
   if (note) note.textContent = t('uploadNote', { mb: state.config.maxUploadMb });
   $('#langBtn').textContent = state.lang === 'bg' ? 'EN' : 'BG';
   buildPresetSelect();
+  renderQuota();
   updateStudioGreeting();
   if (state.editor.project) {
     renderPresetChips();
@@ -408,7 +422,7 @@ function applyI18n() {
 }
 
 function toggleLang() {
-  state.lang = state.lang === 'bg' ? 'en' : 'bg';
+  state.lang = state.lang === 'en' ? 'bg' : 'en';
   localStorage.setItem('ml_lang', state.lang);
   applyI18n();
 }
@@ -525,6 +539,8 @@ async function loadConfig() {
     const cfg = await api('api/config');
     state.config = { ...state.config, ...cfg };
     buildPresetSelect();
+    renderQuota();
+    updateUploadBtn();
     const note = $('[data-i18n="uploadNote"]');
     if (note) note.textContent = t('uploadNote', { mb: state.config.maxUploadMb });
   } catch { /* defaults remain */ }
@@ -572,9 +588,24 @@ function setRefFile(file) {
   updateUploadBtn();
 }
 
+function quotaExhausted() {
+  const q = state.config.quota;
+  return !!q && q.remaining <= 0;
+}
+
+function renderQuota() {
+  const box = $('#quotaInfo');
+  if (!box) return;
+  const q = state.config.quota;
+  if (!q) { box.classList.add('hidden'); box.textContent = ''; return; }
+  box.classList.remove('hidden');
+  box.classList.toggle('warn', q.remaining <= 0);
+  box.textContent = q.remaining <= 0 ? t('quotaExhausted') : t('quotaInfo', { used: q.used, limit: q.limit });
+}
+
 function updateUploadBtn() {
   const btn = $('#uploadBtn');
-  btn.disabled = !state.upload.file || state.upload.uploading;
+  btn.disabled = !state.upload.file || state.upload.uploading || quotaExhausted();
   if (state.upload.uploading) btn.textContent = `${t('uploading')}…`;
   else btn.textContent = t('uploadBtn');
 }
@@ -606,6 +637,7 @@ function wireDropzone(zoneSel, inputSel, onFile, clearSel) {
 }
 
 function uploadProject() {
+  if (quotaExhausted()) { toast(t('quotaExhausted'), 'err'); return; }
   if (!state.upload.file || state.upload.uploading) return;
   const fd = new FormData();
   fd.append('title', $('#upTitle').value.trim());
@@ -671,6 +703,7 @@ function uploadProject() {
       setMainFile(null);
       setRefFile(null);
       $('#upTitle').value = '';
+      loadConfig();
       toast(t('msg_uploaded'));
       loadProjects();
       openEditorById(data.project.id);
@@ -2247,14 +2280,14 @@ function isEmbedded() {
 }
 
 async function init() {
-  // Optional language hint from the host page (?lang=bg|en), used only when the
-  // visitor has not chosen a language in this browser yet.
-  try {
-    const qLang = new URLSearchParams(window.location.search).get('lang');
-    if ((qLang === 'bg' || qLang === 'en') && !localStorage.getItem('ml_lang')) state.lang = qLang;
-  } catch { /* ignore */ }
   const embedded = isEmbedded();
   EMBEDDED = embedded;
+  // Language hint from the host page (?lang=<locale>). Embedded mode always follows
+  // the host language; standalone uses it only when nothing is saved yet.
+  try {
+    const qLang = new URLSearchParams(window.location.search).get('lang');
+    if (qLang && SUPPORTED_LANGS.includes(qLang) && (embedded || !localStorage.getItem('ml_lang'))) state.lang = qLang;
+  } catch { /* ignore */ }
   if (embedded) document.body.classList.add('embedded');
   buildSliders();
   wireEvents();
