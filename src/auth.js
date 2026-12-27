@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
   createUser, findUserByEmail, findUserById, createSession, getSessionUser, deleteSession,
 } from './db.js';
@@ -56,7 +56,63 @@ export function clearSessionCookie(req, res) {
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`);
 }
 
+// ---- SSO mode (when embedded in another platform, e.g. AI Music Battle) ----
+// The parent platform signs x-ml-user-id + x-ml-user-email with a shared secret
+// and proxies requests here; accounts are matched/created by email.
+export function ssoEnabled() {
+  return Boolean(process.env.MASTERLAB_SSO_SECRET);
+}
+
+export function signSso(secret, id, email) {
+  return createHmac('sha256', secret).update(`${id}\n${email}`).digest('hex');
+}
+
+function verifySso(secret, id, email, signature) {
+  const expected = signSso(secret, id, email);
+  const a = Buffer.from(String(signature), 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function getOrCreateSsoUser(email, name) {
+  const cleanEmail = String(email).trim().toLowerCase().slice(0, 190);
+  let user = findUserByEmail(cleanEmail);
+  if (!user) {
+    const displayName = String(name || '').trim().slice(0, 60) || cleanEmail.split('@')[0];
+    try {
+      const newId = createUser(cleanEmail, displayName, '!sso', 'bg');
+      user = findUserById(newId);
+    } catch {
+      user = findUserByEmail(cleanEmail);
+    }
+  }
+  return user;
+}
+
+function headerString(value) {
+  return typeof value === 'string' ? value : '';
+}
+
 export function authMiddleware(req, _res, next) {
+  const secret = process.env.MASTERLAB_SSO_SECRET;
+  if (secret) {
+    const h = req.headers;
+    const rawId = headerString(h['x-ml-user-id']);
+    const rawEmail = headerString(h['x-ml-user-email']);
+    const sig = headerString(h['x-ml-signature']);
+    const rawName = headerString(h['x-ml-user-name']);
+    let email = rawEmail;
+    let name = rawName;
+    try { email = decodeURIComponent(rawEmail); } catch { /* keep raw */ }
+    try { name = decodeURIComponent(rawName); } catch { /* keep raw */ }
+    req.sessionToken = null;
+    req.user = null;
+    if (rawId && email && sig && verifySso(secret, rawId, email, sig)) {
+      const u = getOrCreateSsoUser(email, name);
+      if (u) req.user = { id: u.id, email: u.email, name: u.name || name || email.split('@')[0], lang: u.lang || 'bg', sso: true };
+    }
+    return next();
+  }
   const token = parseCookies(req)[SESSION_COOKIE] || null;
   req.sessionToken = token;
   req.user = token ? getSessionUser(token) : null;
@@ -65,9 +121,10 @@ export function authMiddleware(req, _res, next) {
 
 // Anonymous access: without a logged-in user, requests act as the shared guest
 // workspace (user id 0). Set MASTERLAB_GUEST=0 to require login again.
+// In SSO mode a valid signed identity is required (no guest workspace).
 export function requireAuth(req, res, next) {
   if (!req.user) {
-    if (process.env.MASTERLAB_GUEST === '0') return res.status(401).json({ error: 'unauthorized' });
+    if (ssoEnabled() || process.env.MASTERLAB_GUEST === '0') return res.status(401).json({ error: 'unauthorized' });
     req.user = { id: 0, email: '', name: 'Гост', lang: 'bg', guest: true };
   }
   next();

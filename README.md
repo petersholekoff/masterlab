@@ -121,6 +121,8 @@ masterlab/
 | `MAX_UPLOAD_MB` | `300` | maximum file size |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | path to the ffmpeg tools |
 | `MASTERLAB_GUEST` | `1` | `0` requires login for all actions; otherwise guest mode is enabled |
+| `MASTERLAB_SSO_SECRET` | — | Enables SSO mode: the host platform signs `x-ml-user-id` + `x-ml-user-email` (HMAC-SHA256 of `id\ne-mail`) in `x-ml-signature` and proxies requests; accounts are matched by email, guest mode is disabled |
+| `MASTERLAB_EMBEDDED` | auto | When the UI runs inside an iframe (`window.self !== window.top`) it hides its landing/top bar, adopts the AI Music Battle palette (Dark Cinematic / Neon Arena) and opens the studio directly; use `?lang=bg|en` to hint the language. The studio HTML/API can be reverse-proxied under any path (all URLs are relative) |
 
 ## Limitations and roadmap ideas
 

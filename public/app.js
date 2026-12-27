@@ -231,6 +231,10 @@ const I18N = {
   },
 };
 
+// True when the UI is embedded in the AI Music Battle site (iframe); switches the
+// chart palette to the host site's colours.
+let EMBEDDED = false;
+
 const state = {
   lang: localStorage.getItem('ml_lang') === 'en' ? 'en' : 'bg',
   user: null,
@@ -364,7 +368,7 @@ async function api(path, opts = {}) {
     const e = new Error(data?.error || 'server_error');
     e.code = data?.error || 'server_error';
     e.status = res.status;
-    if (res.status === 401 && state.user && !path.startsWith('/api/auth/')) {
+    if (res.status === 401 && state.user && !path.startsWith('api/auth/')) {
       onSessionExpired();
     }
     throw e;
@@ -460,7 +464,7 @@ async function onAuthSubmit(ev) {
   const btn = $('#authSubmit');
   btn.disabled = true;
   try {
-    const data = await api(`/api/auth/${mode}`, { method: 'POST', body: { email, password, name } });
+    const data = await api(`api/auth/${mode}`, { method: 'POST', body: { email, password, name } });
     setUser(data.user);
     closeAuth();
     showStudio(false);
@@ -474,7 +478,7 @@ async function onAuthSubmit(ev) {
 }
 
 async function logout() {
-  try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+  try { await api('api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   closeEditor(true);
   setUser(null);
   state.projects = [];
@@ -518,7 +522,7 @@ function buildPresetSelect() {
 
 async function loadConfig() {
   try {
-    const cfg = await api('/api/config');
+    const cfg = await api('api/config');
     state.config = { ...state.config, ...cfg };
     buildPresetSelect();
     const note = $('[data-i18n="uploadNote"]');
@@ -637,7 +641,7 @@ function uploadProject() {
   setUploadPct(0, `${t('uploadingLabel')} — ${state.upload.file.name}`);
 
   const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/projects');
+  xhr.open('POST', 'api/projects');
   xhr.withCredentials = true;
   xhr.upload.onprogress = (e) => {
     if (e.lengthComputable) {
@@ -682,7 +686,7 @@ function uploadProject() {
 // ---------------------------------------------------------------- projects list
 async function loadProjects() {
   try {
-    const data = await api('/api/projects');
+    const data = await api('api/projects');
     state.projects = data.projects || [];
     renderProjects();
   } catch (e) {
@@ -737,7 +741,7 @@ function renderProjects() {
 async function deleteProject(p) {
   if (!window.confirm(t('confirmDelete', { title: p.title || p.originalName }))) return;
   try {
-    await api(`/api/projects/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+    await api(`api/projects/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
     toast(t('msg_deleted'));
     if (state.editor.project?.id === p.id) closeEditor(true);
     await loadProjects();
@@ -763,7 +767,7 @@ function startPolling() {
   const tick = async () => {
     if (state.editor.project?.id !== id) return;
     try {
-      const data = await api(`/api/projects/${encodeURIComponent(id)}`);
+      const data = await api(`api/projects/${encodeURIComponent(id)}`);
       if (state.editor.project?.id !== id) return;
       const wasBusy = busyStatus(state.editor.project);
       state.editor.project = data.project;
@@ -794,7 +798,7 @@ function startPolling() {
 async function openEditorById(id) {
   stopPolling();
   try {
-    const data = await api(`/api/projects/${encodeURIComponent(id)}`);
+    const data = await api(`api/projects/${encodeURIComponent(id)}`);
     openEditor(data.project);
   } catch (e) {
     toast(errText(e.code), 'err');
@@ -1039,10 +1043,10 @@ function setAudioUrl(which, url) {
 function syncAudioSources() {
   const p = state.editor.project;
   const id = encodeURIComponent(p.id);
-  const origUrl = `/api/projects/${id}/audio/original`;
+  const origUrl = `api/projects/${id}/audio/original`;
   setAudioUrl('orig', origUrl);
   if (p.files) {
-    const masterUrl = `/api/projects/${id}/audio/master?v=${p.files.version}`;
+    const masterUrl = `api/projects/${id}/audio/master?v=${p.files.version}`;
     setAudioUrl('master', masterUrl);
   } else {
     setAudioUrl('master', '');
@@ -1384,6 +1388,14 @@ function renderQuality() {
 }
 
 // ---- chart
+// Standalone uses the MasterLab palette; embedded uses the AI Music Battle palette
+// (grey original, #00B8FF master, #FF7A82 target, #FF3B45 clipping).
+function chartPalette() {
+  return EMBEDDED
+    ? { src: '#A1A8B8', master: '#00B8FF', master2: '#0066FF', target: '#FF7A82', area: 'rgba(0,184,255,0.10)', clip: '#FF3B45' }
+    : { src: '#98a3ba', master: '#22d3ee', master2: '#7c8cff', target: '#c9bcff', area: 'rgba(34,211,238,0.09)', clip: '#fb7185' };
+}
+
 function markerLine(x1, y1, x2, y2, cls, dash) {
   return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${cls}" stroke-width="1"${dash ? ' stroke-dasharray="3 4"' : ''}/>`;
 }
@@ -1498,17 +1510,18 @@ function drawToneChart(svg, p, W, H) {
     parts.push(markerLine(x, padT, x, H - padB, 'rgba(255,255,255,0.07)', true));
     parts.push(`<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#7f8aa3">${label} Hz</text>`);
   }
+  const pal = chartPalette();
   const srcPts = src.bandsNorm.map((v, i) => [X(i), Y(v)]);
   const curve = Array.isArray(state.editor.params?.curve) ? state.editor.params.curve : new Array(N).fill(0);
   const tgtPts = src.bandsNorm.map((v, i) => [X(i), Y(v + (Number(curve[i]) || 0))]);
-  parts.push(`<polyline points="${pathLine(tgtPts)}" fill="none" stroke="#c9bcff" stroke-width="1.6" stroke-dasharray="5 5" stroke-linejoin="round" opacity="0.9"/>`);
-  parts.push(`<polyline points="${pathLine(srcPts)}" fill="none" stroke="#98a3ba" stroke-width="1.8" stroke-linejoin="round" opacity="0.85"/>`);
+  parts.push(`<polyline points="${pathLine(tgtPts)}" fill="none" stroke="${pal.target}" stroke-width="1.6" stroke-dasharray="5 5" stroke-linejoin="round" opacity="0.9"/>`);
+  parts.push(`<polyline points="${pathLine(srcPts)}" fill="none" stroke="${pal.src}" stroke-width="1.8" stroke-linejoin="round" opacity="0.85"/>`);
   const m = p.files ? p.master : null;
   if (m?.bandsNorm?.length === N) {
     const mPts = m.bandsNorm.map((v, i) => [X(i), Y(v)]);
     const area = `${pathLine([...mPts, [X(N - 1), Y(yMin)], [X(0), Y(yMin)]])}`;
-    parts.push(`<polygon points="${area}" fill="rgba(34,211,238,0.09)"/>`);
-    parts.push(`<polyline points="${pathLine(mPts)}" fill="none" stroke="#22d3ee" stroke-width="2.6" stroke-linejoin="round"/>`);
+    parts.push(`<polygon points="${area}" fill="${pal.area}"/>`);
+    parts.push(`<polyline points="${pathLine(mPts)}" fill="none" stroke="${pal.master}" stroke-width="2.6" stroke-linejoin="round"/>`);
   }
   svg.innerHTML = parts.join('');
 }
@@ -1525,15 +1538,16 @@ function drawWaveChart(svg, p, W, H) {
   const laneH = (H - padT - padB - gap) / 2;
   const plotW = W - padL - padR;
   const span = chartSpan(p);
+  const pal = chartPalette();
   const parts = [];
   parts.push('<defs><linearGradient id="mlWaveMaster" x1="0" y1="0" x2="0" y2="1">'
-    + '<stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#7c8cff"/></linearGradient></defs>');
+    + `<stop offset="0" stop-color="${pal.master}"/><stop offset="1" stop-color="${pal.master2}"/></linearGradient></defs>`);
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`);
   timeAxis(parts, padL, W - padR, span, padT, H - padB, H - 7);
 
   const lanes = [
     {
-      top: padT, peaks: srcPeaks, seconds: Number(src.analyzedSeconds) || span, fill: '#98a3ba',
+      top: padT, peaks: srcPeaks, seconds: Number(src.analyzedSeconds) || span, fill: pal.src,
       label: t('legendSource'), empty: t('chartNoData'),
       clip: src.clip || null, clipBuckets: src.clipBuckets || null,
     },
@@ -1565,7 +1579,7 @@ function drawWaveChart(svg, p, W, H) {
       const x = padL + ((i + 0.5) / n) * dataW - barW / 2;
       // Buckets that contain full-scale flat tops are painted red.
       const isClip = !!(clipFlags && clipFlags[i]);
-      const fill = isClip ? '#fb7185' : lane.fill;
+      const fill = isClip ? pal.clip : lane.fill;
       const opacity = isClip ? 0.95 : (isGrad ? 0.95 : 0.8);
       parts.push(`<rect x="${x.toFixed(1)}" y="${(cy - h).toFixed(1)}" width="${barW.toFixed(2)}" height="${(2 * h).toFixed(1)}" rx="0.8" fill="${fill}" opacity="${opacity}"/>`);
     }
@@ -1595,6 +1609,7 @@ function drawLevelChart(svg, p, W, H) {
   const plotW = W - padL - padR;
   const span = chartSpan(p);
   const Y = (v) => padT + ((yMax - clamp(v, yMin, yMax)) / (yMax - yMin)) * (H - padT - padB);
+  const pal = chartPalette();
   const parts = [];
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`);
   for (const v of [0, -12, -24, -36, -48, -60]) {
@@ -1612,12 +1627,12 @@ function drawLevelChart(svg, p, W, H) {
     if (fillArea) {
       const base = Y(yMin);
       const area = pathLine([...pts, [pts[pts.length - 1][0], base], [pts[0][0], base]]);
-      parts.push(`<polygon points="${area}" fill="rgba(34,211,238,0.09)"/>`);
+      parts.push(`<polygon points="${area}" fill="${pal.area}"/>`);
     }
     parts.push(`<polyline points="${pathLine(pts)}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" opacity="${fillArea ? 1 : 0.85}"/>`);
   };
-  if (mLv) lineFor(mLv, Number(m.analyzedSeconds) || span, '#22d3ee', 2.4, true);
-  lineFor(srcLv, Number(src.analyzedSeconds) || span, '#98a3ba', 1.8, false);
+  if (mLv) lineFor(mLv, Number(m.analyzedSeconds) || span, pal.master, 2.4, true);
+  lineFor(srcLv, Number(src.analyzedSeconds) || span, pal.src, 1.8, false);
   if (!mLv) {
     const note = p.status === 'done' ? t('chartNoData') : t('chartNoMaster');
     parts.push(`<text x="${(padL + plotW / 2).toFixed(1)}" y="${(padT + 16).toFixed(1)}" text-anchor="middle" font-size="11" fill="#8d98b2">${escapeXml(note)}</text>`);
@@ -1659,7 +1674,7 @@ function renderDownloads() {
   const f = p.files;
   const id = encodeURIComponent(p.id);
   const dlNative = $('#dlNative'), dlWav = $('#dlWav'), dlMp3 = $('#dlMp3'), dlOrig = $('#dlOrig');
-  dlOrig.href = `/api/projects/${id}/audio/original?download=1`;
+  dlOrig.href = `api/projects/${id}/audio/original?download=1`;
   dlOrig.setAttribute('download', p.originalName || 'original');
   const srcExt = origExt(p);
   const rate = p.master?.sampleRate || p.source?.sampleRate || 0;
@@ -1668,20 +1683,20 @@ function renderDownloads() {
     const nativeBits = f.nativeBits ?? null;
     const nativeLabel = nativeFormatLabel(nativeExt, nativeBits);
     const nativeText = `${t('dlNativePrefix')} ${nativeLabel} · ${fmtSr(rate)}${f.nativeBytes ? ` · ${fmtBytes(f.nativeBytes)}` : ''}`;
-    setLinkState(dlNative, true, `/api/projects/${id}/audio/native?download=1&v=${f.version}`, nativeText);
+    setLinkState(dlNative, true, `api/projects/${id}/audio/native?download=1&v=${f.version}`, nativeText);
     // The 24-bit WAV alternative is hidden only when the native output already is WAV 24-bit.
     if (nativeExt === '.wav' && (nativeBits === 24 || nativeBits === null)) {
       dlWav.classList.add('hidden');
     } else {
       dlWav.classList.remove('hidden');
-      setLinkState(dlWav, true, `/api/projects/${id}/audio/master.wav?download=1&v=${f.version}`,
+      setLinkState(dlWav, true, `api/projects/${id}/audio/master.wav?download=1&v=${f.version}`,
         `${t('dlWav')}${f.wavBytes ? ` · ${fmtBytes(f.wavBytes)}` : ''}`);
     }
     if (nativeExt === '.mp3') {
       dlMp3.classList.add('hidden');
     } else {
       dlMp3.classList.remove('hidden');
-      setLinkState(dlMp3, true, `/api/projects/${id}/audio/master.mp3?download=1&v=${f.version}`,
+      setLinkState(dlMp3, true, `api/projects/${id}/audio/master.mp3?download=1&v=${f.version}`,
         `${t('dlMp3')}${f.mp3Bytes ? ` · ${fmtBytes(f.mp3Bytes)}` : ''}`);
     }
   } else {
@@ -1845,7 +1860,7 @@ async function onRenderClick() {
   if (!p || busyStatus(p)) return;
   const params = state.editor.params;
   try {
-    const data = await api(`/api/projects/${encodeURIComponent(p.id)}/render`, { method: 'POST', body: params });
+    const data = await api(`api/projects/${encodeURIComponent(p.id)}/render`, { method: 'POST', body: params });
     saveLastParams(params);
     state.editor.project = data.project;
     state.editor.autoSwitched = false;
@@ -1922,10 +1937,10 @@ async function downloadWithProgress(kind) {
   const nativeExt = (p.files.nativeExt || '.wav').replace(/^\./, '');
   const ext = kind === 'native' ? nativeExt : kind;
   const url = kind === 'native'
-    ? `/api/projects/${id}/audio/native?download=1`
+    ? `api/projects/${id}/audio/native?download=1`
     : kind === 'wav'
-      ? `/api/projects/${id}/audio/master.wav?download=1`
-      : `/api/projects/${id}/audio/master.mp3?download=1`;
+      ? `api/projects/${id}/audio/master.wav?download=1`
+      : `api/projects/${id}/audio/master.mp3?download=1`;
   const filename = masterFileName(p, kind);
   ed.downloading = kind;
   if (ed.downloadHideTimer) { clearTimeout(ed.downloadHideTimer); ed.downloadHideTimer = null; }
@@ -2035,7 +2050,7 @@ function renderMeta(force = false) {
     img.src = ed.coverObjectUrl;
     img.classList.remove('hidden');
   } else if (showServer) {
-    img.src = `/api/projects/${encodeURIComponent(p.id)}/audio/cover?v=${encodeURIComponent(p.updatedAt || '')}`;
+    img.src = `api/projects/${encodeURIComponent(p.id)}/audio/cover?v=${encodeURIComponent(p.updatedAt || '')}`;
     img.classList.remove('hidden');
   } else {
     img.removeAttribute('src');
@@ -2083,16 +2098,16 @@ async function onSaveTags() {
   try {
     const body = {};
     for (const [k, inputId] of Object.entries(TAG_INPUT_IDS)) body[k] = document.getElementById(inputId).value;
-    let data = await api(`/api/projects/${id}/tags`, { method: 'PUT', body });
+    let data = await api(`api/projects/${id}/tags`, { method: 'PUT', body });
     if (ed.pendingCover) {
       const fd = new FormData();
       fd.append('cover', ed.pendingCover, ed.pendingCover.name);
-      data = await api(`/api/projects/${id}/cover`, { method: 'PUT', body: fd });
+      data = await api(`api/projects/${id}/cover`, { method: 'PUT', body: fd });
       ed.pendingCover = null;
       ed.removeCover = false;
       revokeCoverUrl();
     } else if (ed.removeCover && data.project.hasCover) {
-      data = await api(`/api/projects/${id}/cover`, { method: 'DELETE' });
+      data = await api(`api/projects/${id}/cover`, { method: 'DELETE' });
       ed.removeCover = false;
     }
     state.editor.project = data.project;
@@ -2224,14 +2239,30 @@ function wireChartSeek() {
   svg.addEventListener('pointercancel', end);
 }
 
+// Embedded inside another platform (iframe, e.g. AI Music Battle's /mastering):
+// the host page provides the header and authentication, so the standalone
+// landing, top bar and footer are hidden and the studio opens directly.
+function isEmbedded() {
+  try { return window.self !== window.top; } catch { return true; }
+}
+
 async function init() {
+  // Optional language hint from the host page (?lang=bg|en), used only when the
+  // visitor has not chosen a language in this browser yet.
+  try {
+    const qLang = new URLSearchParams(window.location.search).get('lang');
+    if ((qLang === 'bg' || qLang === 'en') && !localStorage.getItem('ml_lang')) state.lang = qLang;
+  } catch { /* ignore */ }
+  const embedded = isEmbedded();
+  EMBEDDED = embedded;
+  if (embedded) document.body.classList.add('embedded');
   buildSliders();
   wireEvents();
   applyI18n();
   await loadConfig();
   applyI18n();
   try {
-    const me = await api('/api/auth/me');
+    const me = await api('api/auth/me');
     if (me.user) {
       setUser(me.user);
       showStudio(false);
@@ -2240,6 +2271,11 @@ async function init() {
     }
   } catch { /* not logged in */ }
   setUser(null);
+  if (embedded) {
+    showStudio(false);
+    loadProjects();
+    return;
+  }
   showLanding();
 }
 

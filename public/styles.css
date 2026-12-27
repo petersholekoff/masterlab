@@ -422,6 +422,144 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .toast.err { border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
 
+/* ---------- embedded mode (iframe in the AI Music Battle site) ----------
+   Uses the host site's Dark Cinematic / Neon Arena palette and surfaces
+   (bg #090B12, cards #171B26/#202634, cyan #00B8FF, red #FF3B45, gold #E5B84B). */
+body.embedded {
+  --bg: #090B12;
+  --bg-2: #0B0D14;
+  --panel: #171B26;
+  --panel-2: #202634;
+  --line: rgba(161, 168, 184, 0.12);
+  --line-strong: rgba(161, 168, 184, 0.2);
+  --text: #f5f7fb;
+  --muted: #a1a8b8;
+  --accent: #00b8ff;
+  --accent-2: #00b8ff;
+  --ok: #3dd68c;
+  --warn: #e5b84b;
+  --danger: #ff3b45;
+  --grad: linear-gradient(135deg, #00b8ff, #0095d6);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  font-family: "Geist", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(0, 184, 255, 0.1), transparent 60%),
+    radial-gradient(900px 500px at 90% 0%, rgba(255, 59, 69, 0.08), transparent 55%),
+    linear-gradient(180deg, #090b12 0%, #0b0d14 100%);
+}
+body.embedded .topbar,
+body.embedded .footer,
+body.embedded #landing,
+body.embedded .studio-head { display: none !important; }
+body.embedded main { max-width: none; padding: 0; }
+body.embedded #studio { padding: 0.85rem clamp(0.7rem, 2vw, 1.25rem) 2rem; }
+body.embedded #editor,
+body.embedded #studio { scroll-margin-top: 12px; }
+
+/* surfaces */
+body.embedded .panel,
+body.embedded .card,
+body.embedded .step {
+  background: linear-gradient(180deg, rgba(32, 38, 52, 0.45), rgba(23, 27, 38, 0.96));
+  border-color: rgba(161, 168, 184, 0.12);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+body.embedded .stat,
+body.embedded .q-item,
+body.embedded .chart-card,
+body.embedded .quality-card,
+body.embedded .meta-card,
+body.embedded .controls-card {
+  background: rgba(23, 27, 38, 0.72);
+  border-color: rgba(161, 168, 184, 0.12);
+}
+body.embedded .player-card {
+  top: 8px;
+  background: #171b26;
+  border-color: rgba(0, 184, 255, 0.22);
+  box-shadow: 0 8px 28px rgba(0, 184, 255, 0.1), 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+@media (max-width: 1080px) {
+  body.embedded .player-card { top: auto; }
+}
+
+/* buttons */
+body.embedded .primary,
+body.embedded .btn.primary {
+  background: linear-gradient(135deg, #00b8ff, #0095d6);
+  color: #041018;
+  border: 1px solid rgba(0, 184, 255, 0.25);
+  box-shadow: 0 6px 18px rgba(0, 184, 255, 0.18);
+}
+body.embedded .primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow: 0 8px 24px rgba(0, 184, 255, 0.22);
+}
+body.embedded .ghost,
+body.embedded .btn {
+  background: rgba(32, 38, 52, 0.72);
+  border-color: rgba(161, 168, 184, 0.18);
+  color: #f5f7fb;
+}
+body.embedded .ghost:hover:not(:disabled),
+body.embedded .btn:hover {
+  border-color: rgba(0, 184, 255, 0.4);
+  background: rgba(32, 38, 52, 0.96);
+}
+body.embedded .btn.primary:hover { background: linear-gradient(135deg, #00b8ff, #0095d6); }
+body.embedded .ab-btn.active,
+body.embedded .preset-chip.active,
+body.embedded .chart-tab.active { color: #041018; }
+body.embedded .danger:hover:not(:disabled) { background: rgba(255, 59, 69, 0.12); }
+
+/* forms */
+body.embedded input[type="text"],
+body.embedded input[type="email"],
+body.embedded input[type="password"],
+body.embedded select {
+  background: #10141d;
+  border-color: rgba(161, 168, 184, 0.18);
+}
+body.embedded input[type="text"]:focus,
+body.embedded input[type="email"]:focus,
+body.embedded input[type="password"]:focus,
+body.embedded select:focus {
+  border-color: rgba(0, 184, 255, 0.7);
+  box-shadow: 0 0 0 3px rgba(0, 184, 255, 0.12);
+}
+
+/* upload zone, lists, badges */
+body.embedded .dropzone {
+  border-color: rgba(0, 184, 255, 0.4);
+  background: rgba(0, 184, 255, 0.05);
+}
+body.embedded .dropzone:hover,
+body.embedded .dropzone.dragover { background: rgba(0, 184, 255, 0.1); border-color: #00b8ff; }
+body.embedded .dropzone.small { background: rgba(32, 38, 52, 0.5); border-color: rgba(161, 168, 184, 0.18); }
+body.embedded .project-item { background: rgba(255, 255, 255, 0.03); border-color: rgba(161, 168, 184, 0.12); }
+body.embedded .project-item:hover,
+body.embedded .project-item.active { border-color: rgba(0, 184, 255, 0.5); background: rgba(0, 184, 255, 0.08); }
+body.embedded .badge { background: rgba(161, 168, 184, 0.12); border-color: rgba(161, 168, 184, 0.16); color: #a1a8b8; }
+body.embedded .badge.ok { color: #3dd68c; border-color: rgba(61, 214, 140, 0.4); background: rgba(61, 214, 140, 0.1); }
+body.embedded .badge.warn { color: #e5b84b; border-color: rgba(229, 184, 75, 0.4); background: rgba(229, 184, 75, 0.1); }
+body.embedded .badge.err { color: #ff8a90; border-color: rgba(255, 59, 69, 0.4); background: rgba(255, 59, 69, 0.12); }
+body.embedded .badge.ref { color: #7ddcff; border-color: rgba(0, 184, 255, 0.3); background: rgba(0, 184, 255, 0.12); }
+body.embedded .chosen { background: rgba(0, 184, 255, 0.12); border-color: rgba(0, 184, 255, 0.35); }
+
+/* progress bars, status, errors, toast */
+body.embedded .status-bar { background: rgba(0, 184, 255, 0.08); border-color: rgba(0, 184, 255, 0.28); color: #b9ecff; }
+body.embedded .spinner { border-color: rgba(0, 184, 255, 0.25); border-top-color: #00b8ff; }
+body.embedded .status-bar .progress { background: rgba(0, 184, 255, 0.14); }
+body.embedded .status-bar.done { background: rgba(61, 214, 140, 0.09); border-color: rgba(61, 214, 140, 0.4); color: #c7f9e4; }
+body.embedded .error-bar { background: rgba(255, 59, 69, 0.1); border-color: rgba(255, 59, 69, 0.4); color: #ffc2c5; }
+body.embedded .toast { background: #171b26; border-color: rgba(161, 168, 184, 0.2); }
+body.embedded .toast.err { border-color: rgba(255, 59, 69, 0.5); color: #ffc2c5; }
+
+/* chart legend to match the embedded graph palette */
+body.embedded .lg.src { background: #a1a8b8; }
+body.embedded .lg.master { background: #00b8ff; }
+body.embedded .lg.target { border-top-color: #ff7a82; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 1080px) {
   .cards4 { grid-template-columns: repeat(2, 1fr); }
