@@ -60,6 +60,7 @@ db.exec(`
     master_version TEXT,
     tags_json TEXT,
     cover_path TEXT,
+    first_params_json TEXT,
     duration REAL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -81,6 +82,7 @@ db.prepare(`
   if (!cols.includes('master_version')) db.exec('ALTER TABLE projects ADD COLUMN master_version TEXT');
   if (!cols.includes('tags_json')) db.exec('ALTER TABLE projects ADD COLUMN tags_json TEXT');
   if (!cols.includes('cover_path')) db.exec('ALTER TABLE projects ADD COLUMN cover_path TEXT');
+  if (!cols.includes('first_params_json')) db.exec('ALTER TABLE projects ADD COLUMN first_params_json TEXT');
 }
 
 // One-time repair of filenames that were stored as mojibake (UTF-8 read as Latin-1).

@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import {
   FFMPEG, run, measureLoudness, analyzeAudio, clamp, round2,
 } from './analyze.js';
@@ -37,10 +37,10 @@ export function nativeOutputSpec(originalExt, srcBits = 16) {
   }
   if (e === '.flac') {
     const depth = bits <= 16 ? 16 : 24;
-    return {
-      ext: '.flac', label: `FLAC ${depth}-bit`, bits: depth, reuse: null,
-      args: ['-c:a', 'flac', '-compression_level', '8', '-sample_fmt', depth === 16 ? 's16' : 's32'],
-    };
+    const args = ['-c:a', 'flac', '-compression_level', '8', '-sample_fmt', depth === 16 ? 's16' : 's32'];
+    // Triangular high-pass dither when reducing the 24-bit master to 16-bit.
+    if (depth === 16) args.unshift('-af', 'aresample=osf=s16:dither_method=triangular_hp');
+    return { ext: '.flac', label: `FLAC ${depth}-bit`, bits: depth, reuse: null, args };
   }
   const spec = NATIVE_SPECS[e];
   if (!spec) return { ext: '.wav', label: 'WAV 24-bit', bits: 24, reuse: 'wav', args: null };
@@ -88,7 +88,13 @@ export async function renderMaster({
       attempts++;
       await onStage('limit');
       const lim = lufsToLinear(params.ceiling, marginDb);
-      const finalChain = `volume=${gainDb.toFixed(2)}dB,alimiter=limit=${lim.toFixed(5)}:attack=5:release=80:level=0:latency=1`;
+      // 4x oversampled true-peak limiting (2x above 96 kHz to stay within 384 kHz):
+      // the limiter works on the upsampled signal, then the result is resampled back.
+      const overSr = outSr * (outSr <= 96000 ? 4 : 2);
+      const finalChain = `volume=${gainDb.toFixed(2)}dB,`
+        + `aresample=${overSr}:resampler=soxr:precision=28,`
+        + `alimiter=limit=${lim.toFixed(5)}:attack=5:release=80:level=0:latency=1,`
+        + `aresample=${outSr}:resampler=soxr:precision=28`;
       await run(FFMPEG, [
         '-hide_banner', '-nostdin', '-v', 'error', '-y',
         '-i', prePath, '-vn', '-sn', '-dn',
@@ -155,6 +161,24 @@ export async function renderMaster({
 
     await onStage('measure');
     const analysis = await analyzeAudio(outWav);
+    // True peak / loudness of the lossy encodes: MP3 (and the native lossy format,
+    // if any) can overshoot the WAV true peak after encoding.
+    const lossy = [];
+    try {
+      const mm = await measureLoudness(outMp3);
+      lossy.push({ label: 'MP3', integratedLufs: mm.integratedLufs, truePeakDb: mm.truePeakDb });
+    } catch (err) { console.error('[lossy mp3]', String(err?.message || err).slice(-200)); }
+    if (outNative) {
+      const nExt = extname(outNative).toLowerCase();
+      const nLabel = nExt === '.m4a' ? 'M4A' : nExt === '.ogg' ? 'OGG' : nExt === '.opus' ? 'Opus' : null;
+      if (nLabel) {
+        try {
+          const mn = await measureLoudness(outNative);
+          lossy.push({ label: nLabel, integratedLufs: mn.integratedLufs, truePeakDb: mn.truePeakDb });
+        } catch (err) { console.error('[lossy native]', String(err?.message || err).slice(-200)); }
+      }
+    }
+    if (lossy.length) analysis.lossy = lossy;
     const nativeFile = nativeSpec.reuse === 'wav' ? basename(outWav)
       : nativeSpec.reuse === 'mp3' ? basename(outMp3) : basename(outNative);
     return {

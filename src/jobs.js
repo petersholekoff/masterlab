@@ -4,7 +4,7 @@ import {
   db, getProject, updateProject, UPLOAD_DIR, REF_DIR, MASTER_DIR, COVER_DIR,
 } from './db.js';
 import { probe, analyzeAudio, analyzeEnvelope } from './audio/analyze.js';
-import { autoParams, referenceParams } from './audio/params.js';
+import { autoParams, referenceParams, sanitizeParams } from './audio/params.js';
 import { renderMaster } from './audio/render.js';
 import { normalizeTags, embedProjectTags } from './tags.js';
 
@@ -63,10 +63,16 @@ async function processProject(id) {
           params_json: JSON.stringify(params),
         });
       } else {
-        params = autoParams(src, p.preset);
+        const auto = autoParams(src, p.preset);
+        params = auto;
+        // First-render settings remembered by the browser are applied on top of the
+        // automatic values (the tonal curve still comes from the analysis).
+        if (p.first_params_json) {
+          try { params = sanitizeParams(JSON.parse(p.first_params_json), auto); } catch { /* keep auto */ }
+        }
         updateProject(id, {
           mode: 'auto',
-          auto_params_json: JSON.stringify(params),
+          auto_params_json: JSON.stringify(auto),
           params_json: JSON.stringify(params),
         });
       }

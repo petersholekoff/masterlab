@@ -9,7 +9,8 @@ export const TARGET_NORM = [
 ];
 
 export const PRESETS = {
-  loud: { id: 'loud', targetLufs: -10, ceiling: -0.1, nameBg: 'Плътен', nameEn: 'Loud', hintBg: 'Като готовите ти мастери', hintEn: 'Like your finished masters' },
+  standard: { id: 'standard', targetLufs: -11, ceiling: -0.2, nameBg: 'Моят стандарт', nameEn: 'My standard', hintBg: '−11 LUFS · −0.2 dBTP', hintEn: '−11 LUFS · −0.2 dBTP' },
+  loud: { id: 'loud', targetLufs: -10, ceiling: -0.1, nameBg: 'Плътен', nameEn: 'Loud', hintBg: '−10 LUFS · −0.1 dBTP', hintEn: '−10 LUFS · −0.1 dBTP' },
   streaming: { id: 'streaming', targetLufs: -14, ceiling: -1.0, nameBg: 'Стрийминг', nameEn: 'Streaming', hintBg: 'Стандарт за Spotify/YouTube', hintEn: 'Spotify/YouTube standard' },
   club: { id: 'club', targetLufs: -8.5, ceiling: 0, nameBg: 'Клуб', nameEn: 'Club', hintBg: 'Максимално силно и агресивно', hintEn: 'Maximum loudness and punch' },
   dynamic: { id: 'dynamic', targetLufs: -16, ceiling: -1.0, nameBg: 'Динамичен', nameEn: 'Dynamic', hintBg: 'Повече дъх и динамика', hintEn: 'More breathing room and dynamics' },
@@ -61,8 +62,8 @@ export function autoCompress(src) {
   return Math.round(clamp(8 + (src.lra - 3) * 4, 8, 50));
 }
 
-export function autoParams(src, presetId = 'loud') {
-  const preset = PRESETS[presetId] || PRESETS.loud;
+export function autoParams(src, presetId = 'standard') {
+  const preset = PRESETS[presetId] || PRESETS.standard;
   return {
     mode: 'auto',
     preset: preset.id,
@@ -212,7 +213,9 @@ export function buildPreChain(params, src, meta) {
     filters.push(`extrastereo=m=${(params.width / 100).toFixed(3)}:c=0`);
   }
 
-  return { filter: filters.join(','), outSr, outChannels: meta.channels >= 2 ? 2 : 1 };
+  // Every stage can be neutral (e.g. highpass 0, flat curve, no EQ/compressor/width):
+  // ffmpeg rejects an empty filter graph, so fall back to a pass-through filter.
+  return { filter: filters.length ? filters.join(',') : 'anull', outSr, outChannels: meta.channels >= 2 ? 2 : 1 };
 }
 
 export function compressorSettings(compress, src) {

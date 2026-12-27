@@ -507,12 +507,13 @@ function goSection(id) {
 function buildPresetSelect() {
   const sel = $('#upPreset');
   if (!sel) return;
-  const prev = sel.value;
+  const remembered = loadLastParams()?.preset;
+  const prev = sel.value || (state.config.presets.some((p) => p.id === remembered) ? remembered : '');
   sel.textContent = '';
   for (const p of state.config.presets) {
     sel.append(el('option', { value: p.id, text: `${presetName(p)} — ${presetHint(p)}` }));
   }
-  sel.value = state.config.presets.some((p) => p.id === prev) ? prev : (state.config.presets[0]?.id || 'loud');
+  sel.value = state.config.presets.some((p) => p.id === prev) ? prev : (state.config.presets[0]?.id || 'standard');
 }
 
 async function loadConfig() {
@@ -604,7 +605,19 @@ function uploadProject() {
   if (!state.upload.file || state.upload.uploading) return;
   const fd = new FormData();
   fd.append('title', $('#upTitle').value.trim());
-  fd.append('preset', $('#upPreset').value || 'loud');
+  const formPreset = $('#upPreset').value || 'standard';
+  const last = !state.upload.ref ? loadLastParams() : null;
+  if (last) {
+    // Remembered settings for auto mode. If another preset was picked in the form,
+    // the preset's loudness/ceiling win and only the other controls are remembered.
+    const presetKnown = state.config.presets.some((p) => p.id === last.preset);
+    const samePreset = !presetKnown || last.preset === formPreset;
+    const remembered = samePreset ? last : (() => { const c = { ...last }; delete c.targetLufs; delete c.ceiling; return c; })();
+    fd.append('preset', presetKnown ? (samePreset ? last.preset : formPreset) : formPreset);
+    fd.append('params', JSON.stringify(remembered));
+  } else {
+    fd.append('preset', formPreset);
+  }
   fd.append('file', state.upload.file, state.upload.file.name);
   if (state.upload.ref) fd.append('reference', state.upload.ref, state.upload.ref.name);
 
@@ -790,9 +803,40 @@ async function openEditorById(id) {
 }
 
 const DEFAULT_PARAMS = {
-  targetLufs: -10, ceiling: -0.1, low: 0, mid: 0, high: 0, compress: 20,
-  width: 100, warmth: 0, highpass: 25, curve: [],
+  targetLufs: -11, ceiling: -0.2, low: 0, mid: 0, high: 0, compress: 20,
+  width: 100, warmth: 0, highpass: 25, outSampleRate: 'source', curve: [],
 };
+
+// Remembers the settings used for the last render in this browser and applies them
+// to new auto-mode uploads (the tonal curve still comes from each song's analysis).
+const LAST_PARAMS_KEY = 'ml_last_params';
+
+function loadLastParams() {
+  try {
+    const o = JSON.parse(localStorage.getItem(LAST_PARAMS_KEY) || 'null');
+    if (!o || typeof o !== 'object') return null;
+    const out = {};
+    for (const def of PARAM_DEFS) {
+      const v = Number(o[def.key]);
+      if (Number.isFinite(v)) out[def.key] = clamp(v, def.min, def.max);
+    }
+    if (typeof o.preset === 'string') out.preset = o.preset;
+    if (typeof o.outSampleRate === 'string' && RATE_OPTIONS.some((r) => r.value === o.outSampleRate)) {
+      out.outSampleRate = o.outSampleRate;
+    }
+    return Object.keys(out).length ? out : null;
+  } catch { return null; }
+}
+
+function saveLastParams(params) {
+  try {
+    const out = {};
+    for (const def of PARAM_DEFS) if (params[def.key] !== undefined) out[def.key] = params[def.key];
+    if (params.preset) out.preset = params.preset;
+    out.outSampleRate = params.outSampleRate || 'source';
+    localStorage.setItem(LAST_PARAMS_KEY, JSON.stringify(out));
+  } catch { /* ignore storage errors */ }
+}
 
 function resetProgressUI() {
   const ed = state.editor;
@@ -1302,11 +1346,19 @@ function renderQuality() {
   }
 
   // 3. true peak (inter-sample overs above 0 dBFS are a distortion risk)
+  // True peak of the master plus the lossy encodes (MP3 / M4A / OGG / Opus can overshoot).
   const tp = m ? m.truePeakDb : src.truePeakDb;
-  const tpStatus = tp > 0.3 ? 'err' : tp > 0.05 ? 'warn' : 'ok';
-  add(t('qTruePeak'), `${Number(tp).toFixed(1)} dBTP`,
-    m ? `${t('ceilingShort')} ${Number(params.ceiling).toFixed(1)} · ${t('legendSource')} ${src.truePeakDb.toFixed(1)}` : t('legendSource'),
-    tpStatus);
+  const lossy = Array.isArray(m?.lossy) ? m.lossy : [];
+  const worstTp = Math.max(tp, ...lossy.map((l) => Number(l.truePeakDb) || -99));
+  const tpStatus = worstTp > 0.3 ? 'err' : worstTp > 0.05 ? 'warn' : 'ok';
+  const tpSub = m
+    ? [
+      `${t('ceilingShort')} ${Number(params.ceiling).toFixed(1)}`,
+      ...lossy.map((l) => `${l.label} ${Number(l.truePeakDb).toFixed(1)}`),
+      `${t('legendSource')} ${src.truePeakDb.toFixed(1)}`,
+    ].join(' · ')
+    : t('legendSource');
+  add(t('qTruePeak'), `${Number(tp).toFixed(1)} dBTP`, tpSub, tpStatus);
 
   // 4. peak-to-loudness ratio: too low means heavily squashed / distortion-prone
   const srcPlr = srcClip.plr ?? (src.truePeakDb - src.integratedLufs);
@@ -1794,6 +1846,7 @@ async function onRenderClick() {
   const params = state.editor.params;
   try {
     const data = await api(`/api/projects/${encodeURIComponent(p.id)}/render`, { method: 'POST', body: params });
+    saveLastParams(params);
     state.editor.project = data.project;
     state.editor.autoSwitched = false;
     resetProgressUI();

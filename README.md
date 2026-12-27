@@ -15,9 +15,11 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **Projects & history** — project list, re-master with new settings, delete.
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
 - **Ready-to-publish files** — the master is delivered first in the uploaded format **including its bit depth**: WAV 16-bit stays WAV 16-bit (with triangular dither), WAV 24 → WAV 24, WAV 32-bit float → 32-bit float, FLAC 16 → FLAC 16, FLAC 24 → FLAC 24, AIFF 16/24, MP3 320, M4A (AAC), OGG Vorbis, Opus. 24-bit WAV and MP3 320 are always offered as alternatives. The original upload is never modified and can be downloaded untouched.
-- **Clipping & distortion monitor** — compares the uploaded song and the master: clipped samples (%), flat-top runs, longest flat top, true peak and peak-to-loudness ratio (PLR) with a Clean / Watch / Distortion verdict. Clipped regions are painted red on the waveform graph.
+- **Clipping & distortion monitor** — compares the uploaded song and the master: clipped samples (%), flat-top runs, longest flat top, true peak and peak-to-loudness ratio (PLR) with a Clean / Watch / Distortion verdict. The true-peak check also includes the lossy encodes (MP3, M4A, OGG, Opus), which can overshoot the WAV ceiling after encoding. Clipped regions are painted red on the waveform graph.
 - **Standard metadata (tags)** — edit title, artist, album, year, genre, track number and comment, and attach cover art. Tags are pre-filled from the uploaded file's own tags and embedded into the mastered files stored on disk, so downloads keep them (text tags in WAV, AIFF, FLAC, MP3, M4A, OGG, Opus; cover art in MP3, FLAC and M4A). Tags and cover are re-applied automatically after every re-render.
 - **Output sample rate** — choose the source rate, standard rates (44.1 / 48 kHz) or Hi-Res / lower rates (88.2 / 96 / 192 kHz, 32 / 22.05 kHz). MP3 follows the chosen rate where the format allows it (up to 48 kHz).
+- **Remembers your settings** — the sliders and sample rate of the last render are kept in the browser and applied to new auto-mode uploads (the tonal curve still comes from each song's analysis); reference mode always uses the reference. The default preset is **My standard** (−11 LUFS / −0.2 dBTP).
+- **16-bit dither** — native 16-bit WAV, AIFF and FLAC masters are reduced from the 24-bit master with triangular high-pass dither.
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
 - **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. The waveform and loudness charts have a moving playhead cursor and work as a timeline: click or drag on them to seek. Existing projects get their graph data backfilled automatically on startup.
 - **Two languages** — Bulgarian and English interface.
@@ -59,15 +61,16 @@ npm run calibrate -- ./masters   # recalculate the tonal target curve from a fol
 3. **Processing chain** (`buildPreChain` in `params.js`)
    `highpass → firequalizer (tonal curve, zero-phase FIR, 50 ms delay, compensated to exact length) → bass / equalizer / treble → [saturation: volume drive → asoftclip tanh → compensation] → acompressor → extrastereo (width)`
 4. **Loudness and limiting** (`src/audio/render.js`)
-   The pre-master is written as float WAV, measured, the exact gain to the target LUFS is applied and `alimiter` runs (5 ms lookahead, latency compensation).
+   The pre-master is written as float WAV, measured, the exact gain to the target LUFS is applied and `alimiter` runs **4× oversampled** (soxr up/down-sampling; 2× above 96 kHz) with 5 ms lookahead and latency compensation.
    The result is measured again and gain/margin are corrected iteratively (up to 12 attempts, with extra push while the limiter is heavily engaged) until LUFS is within ±0.2 LU and true peak ≤ ceiling.
-5. **Export**: 24-bit WAV + 320 kbps MP3 (libmp3lame) + the uploaded format (FLAC/AIFF/M4A/OGG/Opus) at the selected output sample rate, plus a final analysis for the charts and statistics.
+5. **Export**: 24-bit WAV + 320 kbps MP3 (libmp3lame) + the uploaded format (FLAC/AIFF/M4A/OGG/Opus, dithered when 16-bit) at the selected output sample rate, then the final analysis for the charts and statistics plus true-peak/loudness measurements of the lossy encodes.
 
 ### Presets
 
 | Preset | Target loudness | Ceiling (dBTP) | Best for |
 |---|---|---|---|
-| Dense (default) | −10 LUFS | −0.1 | a full, loud master |
+| My standard (default) | −11 LUFS | −0.2 | everyday loud master |
+| Dense | −10 LUFS | −0.1 | a full, loud master |
 | Streaming | −14 LUFS | −1.0 | Spotify / YouTube / Apple Music |
 | Club | −8.5 LUFS | 0.0 | maximum loudness and punch |
 | Dynamic | −16 LUFS | −1.0 | more breathing room and dynamics |
@@ -100,7 +103,7 @@ masterlab/
 | POST | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` | sign up / log in / log out |
 | GET | `/api/auth/me`, `/api/config`, `/api/health` | current user, presets and limits, status |
 | GET | `/api/projects` | list the user's projects |
-| POST | `/api/projects` | `multipart/form-data`: `file`, `reference` (optional), `title`, `preset` |
+| POST | `/api/projects` | `multipart/form-data`: `file`, `reference` (optional), `title`, `preset`, `params` (optional JSON with first-render slider overrides for auto mode) |
 | GET | `/api/projects/:id` | full project: analysis, reference, parameters, master, files |
 | POST | `/api/projects/:id/render` | re-master with new parameters (JSON) |
 | DELETE | `/api/projects/:id` | delete a project and its files |

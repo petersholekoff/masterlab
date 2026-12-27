@@ -63,6 +63,7 @@ function audioInfo(a) {
     centers: a.centers, bandsNorm: a.bandsNorm,
     wavePeaks: a.wavePeaks || null, levelDb: a.levelDb || null, analyzedSeconds: a.analyzedSeconds || null,
     clip: a.clip || null, clipBuckets: a.clipBuckets || null,
+    lossy: Array.isArray(a.lossy) ? a.lossy : null,
   };
 }
 
@@ -241,7 +242,15 @@ async function handleCreateProject(req, res) {
   };
   if (!file) return fail(400, 'missing_file');
   const body = req.body || {};
-  const preset = PRESETS[body.preset] ? body.preset : 'loud';
+  const preset = PRESETS[body.preset] ? body.preset : 'standard';
+  // Optional first-render settings remembered by the browser (applied on top of the auto values).
+  let firstParams = null;
+  if (typeof body.params === 'string' && body.params.length <= 4096) {
+    try {
+      const o = JSON.parse(body.params);
+      if (o && typeof o === 'object' && !Array.isArray(o)) firstParams = JSON.stringify(o);
+    } catch { /* ignore malformed */ }
+  }
 
   let info;
   try {
@@ -272,12 +281,13 @@ async function handleCreateProject(req, res) {
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO projects (id, user_id, title, original_name, original_path, ref_name, ref_path,
-      meta_json, tags_json, preset, mode, status, stage, duration, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, ?)
+      meta_json, tags_json, first_params_json, preset, mode, status, stage, duration, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, ?)
   `).run(
     id, req.user.id, title, originalName, file.filename,
     refName, ref ? ref.filename : null,
-    JSON.stringify(info), JSON.stringify(tags), preset, ref ? 'reference' : 'auto', info.duration, now, now,
+    JSON.stringify(info), JSON.stringify(tags), firstParams, preset, ref ? 'reference' : 'auto',
+    info.duration, now, now,
   );
   enqueueProject(id);
   res.status(201).json({ project: projectDTO(getProject(id)) });
