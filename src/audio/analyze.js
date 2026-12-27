@@ -66,6 +66,26 @@ export async function probe(file) {
   };
 }
 
+// Reads standard tags from any audio file (container-level and stream-level).
+export async function probeTags(file) {
+  try {
+    const { stdout } = await run(FFPROBE, ['-v', 'error', '-show_entries', 'format_tags:stream_tags', '-of', 'json', file]);
+    const j = JSON.parse(stdout);
+    const tags = {};
+    const add = (obj) => {
+      for (const [k, v] of Object.entries(obj || {})) {
+        const key = k.toLowerCase();
+        if (!(key in tags) && v !== undefined && v !== null) tags[key] = String(v);
+      }
+    };
+    add(j.format?.tags);
+    for (const s of j.streams || []) add(s.tags);
+    return tags;
+  } catch {
+    return {};
+  }
+}
+
 export function parseEbur128(stderr) {
   const grab = (re) => {
     const m = stderr.match(re);

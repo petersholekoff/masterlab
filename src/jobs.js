@@ -1,11 +1,12 @@
 import { unlink } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import {
-  db, getProject, updateProject, UPLOAD_DIR, REF_DIR, MASTER_DIR,
+  db, getProject, updateProject, UPLOAD_DIR, REF_DIR, MASTER_DIR, COVER_DIR,
 } from './db.js';
 import { probe, analyzeAudio, analyzeEnvelope } from './audio/analyze.js';
 import { autoParams, referenceParams } from './audio/params.js';
 import { renderMaster } from './audio/render.js';
+import { normalizeTags, embedProjectTags } from './tags.js';
 
 const queue = [];
 const queuedIds = new Set();
@@ -94,6 +95,15 @@ async function processProject(id) {
       onStage: async (s) => setStage(s),
     });
 
+    // Write the standard tags (and cover art) into the mastered files on disk, so the
+    // files keep their metadata after download.
+    const tags = normalizeTags(JSON.parse(p.tags_json || 'null') || {}, p.title || p.original_name);
+    await embedProjectTags({
+      masterFiles: [outWav, outMp3, result.native.file].map((f) => join(MASTER_DIR, f)),
+      tags,
+      coverPath: p.cover_path ? join(COVER_DIR, p.cover_path) : null,
+    });
+
     updateProject(id, {
       status: 'done',
       stage: 'done',
@@ -104,6 +114,7 @@ async function processProject(id) {
       master_mp3: outMp3,
       master_native: result.native.file,
       master_native_bits: result.native.bits ?? null,
+      master_version: new Date().toISOString(),
       duration: result.analysis.duration,
     });
   } catch (err) {
@@ -177,5 +188,6 @@ export async function removeProjectFiles(p) {
   if (p.master_wav) files.push(join(MASTER_DIR, p.master_wav));
   if (p.master_mp3) files.push(join(MASTER_DIR, p.master_mp3));
   if (p.master_native) files.push(join(MASTER_DIR, p.master_native));
+  if (p.cover_path) files.push(join(COVER_DIR, p.cover_path));
   await Promise.all(files.map((f) => unlink(f).catch(() => {})));
 }

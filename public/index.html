@@ -250,6 +250,37 @@
                 <div class="progress"><div id="downloadProgressBar"></div></div>
               </div>
             </div>
+
+            <div class="meta-card" id="metaCard">
+              <div class="meta-head">
+                <h3 data-i18n="metaTitle">Метаданни</h3>
+                <span class="tiny muted" data-i18n="metaHint">Таговете се записват във файловете за сваляне (MP3, FLAC, M4A, WAV).</span>
+              </div>
+              <div class="meta-grid">
+                <label class="field"><span data-i18n="tagTitle">Заглавие</span><input id="tagTitle" type="text" maxlength="120" autocomplete="off"></label>
+                <label class="field"><span data-i18n="tagArtist">Изпълнител</span><input id="tagArtist" type="text" maxlength="120" autocomplete="off"></label>
+                <label class="field"><span data-i18n="tagAlbum">Албум</span><input id="tagAlbum" type="text" maxlength="120" autocomplete="off"></label>
+                <label class="field"><span data-i18n="tagYear">Година</span><input id="tagYear" type="text" maxlength="12" autocomplete="off"></label>
+                <label class="field"><span data-i18n="tagGenre">Жанр</span><input id="tagGenre" type="text" maxlength="60" autocomplete="off"></label>
+                <label class="field"><span data-i18n="tagTrack">Номер</span><input id="tagTrack" type="text" maxlength="12" autocomplete="off"></label>
+                <div class="field cover-field">
+                  <span data-i18n="tagCover">Обложка</span>
+                  <div class="cover-row">
+                    <img id="coverPreview" class="cover-preview hidden" alt="">
+                    <div class="cover-actions">
+                      <input id="coverInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+                      <button id="coverPick" class="ghost small" type="button" data-i18n="coverPick">Избери снимка</button>
+                      <button id="coverRemove" class="ghost small danger hidden" type="button" data-i18n="coverRemove">Махни</button>
+                    </div>
+                  </div>
+                </div>
+                <label class="field meta-comment"><span data-i18n="tagComment">Коментар</span><input id="tagComment" type="text" maxlength="300" autocomplete="off"></label>
+              </div>
+              <div class="meta-actions">
+                <button id="saveTagsBtn" class="primary small" type="button" data-i18n="saveTags">Запази таговете</button>
+                <span class="tiny muted" data-i18n="metaFormats">Обложката се вгражда в MP3, FLAC и M4A.</span>
+              </div>
+            </div>
           </div>
 
           <div class="col-side">

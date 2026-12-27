@@ -9,7 +9,8 @@ export const DATA_DIR = process.env.MASTERLAB_DATA || join(ROOT, 'data');
 export const UPLOAD_DIR = join(DATA_DIR, 'uploads');
 export const REF_DIR = join(DATA_DIR, 'refs');
 export const MASTER_DIR = join(DATA_DIR, 'masters');
-for (const d of [DATA_DIR, UPLOAD_DIR, REF_DIR, MASTER_DIR]) mkdirSync(d, { recursive: true });
+export const COVER_DIR = join(DATA_DIR, 'covers');
+for (const d of [DATA_DIR, UPLOAD_DIR, REF_DIR, MASTER_DIR, COVER_DIR]) mkdirSync(d, { recursive: true });
 
 export const db = new DatabaseSync(join(DATA_DIR, 'app.db'));
 db.exec(`
@@ -56,6 +57,9 @@ db.exec(`
     master_mp3 TEXT,
     master_native TEXT,
     master_native_bits INTEGER,
+    master_version TEXT,
+    tags_json TEXT,
+    cover_path TEXT,
     duration REAL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -74,6 +78,9 @@ db.prepare(`
   const cols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
   if (!cols.includes('master_native')) db.exec('ALTER TABLE projects ADD COLUMN master_native TEXT');
   if (!cols.includes('master_native_bits')) db.exec('ALTER TABLE projects ADD COLUMN master_native_bits INTEGER');
+  if (!cols.includes('master_version')) db.exec('ALTER TABLE projects ADD COLUMN master_version TEXT');
+  if (!cols.includes('tags_json')) db.exec('ALTER TABLE projects ADD COLUMN tags_json TEXT');
+  if (!cols.includes('cover_path')) db.exec('ALTER TABLE projects ADD COLUMN cover_path TEXT');
 }
 
 // One-time repair of filenames that were stored as mojibake (UTF-8 read as Latin-1).
@@ -95,7 +102,8 @@ db.prepare(`
 const PROJECT_FIELDS = new Set([
   'title', 'ref_name', 'ref_path', 'meta_json', 'preset', 'mode', 'status', 'stage',
   'error', 'analysis_json', 'ref_analysis_json', 'auto_params_json', 'params_json',
-  'master_analysis_json', 'master_wav', 'master_mp3', 'master_native', 'master_native_bits', 'duration', 'updated_at',
+  'master_analysis_json', 'master_wav', 'master_mp3', 'master_native', 'master_native_bits',
+  'master_version', 'tags_json', 'cover_path', 'duration', 'updated_at',
 ]);
 
 export function updateProject(id, fields) {

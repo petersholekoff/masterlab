@@ -16,6 +16,7 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
 - **Ready-to-publish files** — the master is delivered first in the uploaded format **including its bit depth**: WAV 16-bit stays WAV 16-bit (with triangular dither), WAV 24 → WAV 24, WAV 32-bit float → 32-bit float, FLAC 16 → FLAC 16, FLAC 24 → FLAC 24, AIFF 16/24, MP3 320, M4A (AAC), OGG Vorbis, Opus. 24-bit WAV and MP3 320 are always offered as alternatives. The original upload is never modified and can be downloaded untouched.
 - **Clipping & distortion monitor** — compares the uploaded song and the master: clipped samples (%), flat-top runs, longest flat top, true peak and peak-to-loudness ratio (PLR) with a Clean / Watch / Distortion verdict. Clipped regions are painted red on the waveform graph.
+- **Standard metadata (tags)** — edit title, artist, album, year, genre, track number and comment, and attach cover art. Tags are pre-filled from the uploaded file's own tags and embedded into the mastered files stored on disk, so downloads keep them (text tags in WAV, AIFF, FLAC, MP3, M4A, OGG, Opus; cover art in MP3, FLAC and M4A). Tags and cover are re-applied automatically after every re-render.
 - **Output sample rate** — choose the source rate, standard rates (44.1 / 48 kHz) or Hi-Res / lower rates (88.2 / 96 / 192 kHz, 32 / 22.05 kHz). MP3 follows the chosen rate where the format allows it (up to 48 kHz).
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
 - **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. The waveform and loudness charts have a moving playhead cursor and work as a timeline: click or drag on them to seek. Existing projects get their graph data backfilled automatically on startup.
@@ -80,6 +81,8 @@ masterlab/
 │   ├── jobs.js            # queue (one job at a time), stages, recovery after restart
 │   ├── db.js              # node:sqlite schema and queries
 │   ├── auth.js            # scrypt passwords, HttpOnly cookie sessions
+│   ├── tags.js            # standard tags + cover art embedding into master files
+│   ├── names.js           # repair of UTF-8 filenames read as Latin-1
 │   └── audio/
 │       ├── analyze.js     # ffprobe, ebur128/astats, FFT spectrum, stereo statistics
 │       ├── fft.js         # radix-2 FFT
@@ -87,7 +90,7 @@ masterlab/
 │       └── render.js      # rendering, limiter, MP3, final measurements
 ├── public/                # index.html, styles.css, app.js (vanilla JS, no build step)
 ├── scripts/calibrate-target.mjs
-└── data/                  # app.db, uploads/, refs/, masters/ (created automatically)
+└── data/                  # app.db, uploads/, refs/, masters/, covers/ (created automatically)
 ```
 
 ## API overview
@@ -101,7 +104,9 @@ masterlab/
 | GET | `/api/projects/:id` | full project: analysis, reference, parameters, master, files |
 | POST | `/api/projects/:id/render` | re-master with new parameters (JSON) |
 | DELETE | `/api/projects/:id` | delete a project and its files |
-| GET | `/api/projects/:id/audio/original` · `reference` · `native` · `master` · `master.mp3` · `master.wav` | audio with Range support (`native` = master in the uploaded format); `?download=1` to download |
+| PUT | `/api/projects/:id/tags` | save standard tags (title, artist, album, year, genre, track, comment) and re-embed them into the master files |
+| PUT / DELETE | `/api/projects/:id/cover` | upload (JPG/PNG/WebP, up to 8 MB) or remove cover art; both re-embed it into the master files |
+| GET | `/api/projects/:id/audio/original` · `reference` · `native` · `master` · `master.mp3` · `master.wav` · `cover` | audio (and cover image) with Range support (`native` = master in the uploaded format); `?download=1` to download |
 
 ## Environment variables
 

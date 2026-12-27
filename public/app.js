@@ -113,6 +113,12 @@ const I18N = {
     err_bad_type: 'Неподдържан формат на файла.', err_bad_audio: 'Файлът не можа да бъде прочетен като аудио.',
     err_bad_duration: 'Песента трябва да е между 1 секунда и 30 минути.', err_bad_reference: 'Референтният файл не можа да бъде прочетен.',
     err_not_ready: 'Още не е готово.', err_upload: 'Качването не успя.', err_server: 'Сървърна грешка. Опитай пак.',
+    err_bad_cover: 'Неподдържан формат на снимката (JPG, PNG или WebP).', err_cover_too_large: 'Снимката е по-голяма от 8 MB.',
+    metaTitle: 'Метаданни', metaHint: 'Таговете се записват във файловете за сваляне (MP3, FLAC, M4A, WAV).',
+    tagTitle: 'Заглавие', tagArtist: 'Изпълнител', tagAlbum: 'Албум', tagYear: 'Година', tagGenre: 'Жанр',
+    tagTrack: 'Номер', tagComment: 'Коментар', tagCover: 'Обложка',
+    coverPick: 'Избери снимка', coverRemove: 'Махни', saveTags: 'Запази таговете', tagsSaving: 'Записване…',
+    tagsSaved: 'Таговете са записани във файловете.', metaFormats: 'Обложката се вгражда в MP3, FLAC и M4A.',
     err_network: 'Няма връзка със сървъра.', err_file_missing: 'Файлът липсва на сървъра.', err_bad_upload: 'Нещо не е наред с качването.',
     msg_uploaded: 'Качено! Мастерирането започна…', msg_deleted: 'Проектът е изтрит.', msg_auto: 'Заредени са авто настройките. Натисни „Мастерирай отново“.',
     msg_loginFirst: 'Влез или се регистрирай, за да качваш песни.', msg_renderQueued: 'Мастерирането започна…',
@@ -210,6 +216,12 @@ const I18N = {
     err_bad_type: 'Unsupported file format.', err_bad_audio: 'The file could not be read as audio.',
     err_bad_duration: 'The song must be between 1 second and 30 minutes.', err_bad_reference: 'The reference file could not be read.',
     err_not_ready: 'Not ready yet.', err_upload: 'Upload failed.', err_server: 'Server error. Please try again.',
+    err_bad_cover: 'Unsupported image format (JPG, PNG or WebP).', err_cover_too_large: 'The image is larger than 8 MB.',
+    metaTitle: 'Metadata', metaHint: 'Tags are written into the downloaded files (MP3, FLAC, M4A, WAV).',
+    tagTitle: 'Title', tagArtist: 'Artist', tagAlbum: 'Album', tagYear: 'Year', tagGenre: 'Genre',
+    tagTrack: 'Track', tagComment: 'Comment', tagCover: 'Cover',
+    coverPick: 'Choose image', coverRemove: 'Remove', saveTags: 'Save tags', tagsSaving: 'Saving…',
+    tagsSaved: 'Tags saved into the files.', metaFormats: 'Cover art is embedded in MP3, FLAC and M4A.',
     err_network: 'Cannot reach the server.', err_file_missing: 'The file is missing on the server.', err_bad_upload: 'Something is wrong with the upload.',
     msg_uploaded: 'Uploaded! Mastering has started…', msg_deleted: 'Project deleted.', msg_auto: 'Auto settings loaded. Press “Master again”.',
     msg_loginFirst: 'Log in or sign up to upload songs.', msg_renderQueued: 'Mastering has started…',
@@ -251,6 +263,12 @@ const state = {
     chartTab: 'wave',
     // geometry of the time-based chart currently drawn (for the playhead cursor)
     chartGeom: null,
+    // metadata editor
+    metaProjectId: null,
+    pendingCover: null,
+    coverObjectUrl: null,
+    removeCover: false,
+    savingTags: false,
   },
 };
 
@@ -805,6 +823,11 @@ function openEditor(project) {
   ed.autoSwitched = !!project.files;
   ed.origUrl = '';
   ed.masterUrl = '';
+  ed.metaProjectId = null;
+  ed.pendingCover = null;
+  ed.removeCover = false;
+  ed.savingTags = false;
+  revokeCoverUrl();
   resetProgressUI();
   audio.orig.pause(); audio.master.pause();
   audio.orig.removeAttribute('src'); audio.orig.load();
@@ -822,6 +845,11 @@ function closeEditor(silent = false) {
   pauseAudio();
   resetProgressUI();
   ed.chartGeom = null;
+  ed.metaProjectId = null;
+  ed.pendingCover = null;
+  ed.removeCover = false;
+  ed.savingTags = false;
+  revokeCoverUrl();
   ed.project = null;
   ed.params = null;
   ed.origUrl = ''; ed.masterUrl = '';
@@ -935,6 +963,7 @@ function refreshEditor() {
   renderQuality();
   drawChart();
   renderDownloads();
+  renderMeta();
   renderPresetChips();
   syncSliders();
   updateAbUI();
@@ -1900,6 +1929,132 @@ async function downloadWithProgress(kind) {
   }
 }
 
+// ---- metadata (standard tags + cover art)
+const TAG_INPUT_IDS = {
+  title: 'tagTitle', artist: 'tagArtist', album: 'tagAlbum', year: 'tagYear',
+  genre: 'tagGenre', track: 'tagTrack', comment: 'tagComment',
+};
+
+function revokeCoverUrl() {
+  const ed = state.editor;
+  if (ed.coverObjectUrl) {
+    URL.revokeObjectURL(ed.coverObjectUrl);
+    ed.coverObjectUrl = null;
+  }
+}
+
+function fillMetaInputs(p) {
+  const tags = p.tags || {};
+  for (const [k, id] of Object.entries(TAG_INPUT_IDS)) {
+    const node = document.getElementById(id);
+    if (node) node.value = tags[k] || '';
+  }
+}
+
+function renderMeta(force = false) {
+  const p = state.editor.project;
+  const ed = state.editor;
+  if (!p) return;
+  if (ed.metaProjectId !== p.id) {
+    ed.metaProjectId = p.id;
+    ed.pendingCover = null;
+    ed.removeCover = false;
+    ed.savingTags = false;
+    revokeCoverUrl();
+    fillMetaInputs(p);
+  } else if (force) {
+    fillMetaInputs(p);
+  }
+  const busy = busyStatus(p) || ed.savingTags;
+  const saveBtn = $('#saveTagsBtn');
+  if (saveBtn) {
+    saveBtn.disabled = busy;
+    saveBtn.textContent = ed.savingTags ? t('tagsSaving') : t('saveTags');
+  }
+  const pickBtn = $('#coverPick');
+  if (pickBtn) pickBtn.disabled = busy;
+  const img = $('#coverPreview');
+  const removeBtn = $('#coverRemove');
+  if (!img || !removeBtn) return;
+  const showPending = !!ed.pendingCover;
+  const showServer = !showPending && !ed.removeCover && !!p.hasCover;
+  if (showPending && ed.coverObjectUrl) {
+    img.src = ed.coverObjectUrl;
+    img.classList.remove('hidden');
+  } else if (showServer) {
+    img.src = `/api/projects/${encodeURIComponent(p.id)}/audio/cover?v=${encodeURIComponent(p.updatedAt || '')}`;
+    img.classList.remove('hidden');
+  } else {
+    img.removeAttribute('src');
+    img.classList.add('hidden');
+  }
+  removeBtn.classList.toggle('hidden', !(showPending || showServer));
+  removeBtn.disabled = busy;
+}
+
+function onCoverPicked(file) {
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp)$/i.test(file.type || '') || !/\.(jpe?g|png|webp)$/i.test(file.name || '')) {
+    toast(t('err_bad_cover'), 'err');
+    return;
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    toast(t('err_cover_too_large'), 'err');
+    return;
+  }
+  const ed = state.editor;
+  revokeCoverUrl();
+  ed.pendingCover = file;
+  ed.removeCover = false;
+  ed.coverObjectUrl = URL.createObjectURL(file);
+  renderMeta();
+}
+
+function onCoverRemoveClick() {
+  const ed = state.editor;
+  const p = state.editor.project;
+  if (!p) return;
+  revokeCoverUrl();
+  ed.pendingCover = null;
+  ed.removeCover = !!p.hasCover;
+  renderMeta();
+}
+
+async function onSaveTags() {
+  const p = state.editor.project;
+  const ed = state.editor;
+  if (!p || busyStatus(p) || ed.savingTags) return;
+  ed.savingTags = true;
+  renderMeta();
+  const id = encodeURIComponent(p.id);
+  try {
+    const body = {};
+    for (const [k, inputId] of Object.entries(TAG_INPUT_IDS)) body[k] = document.getElementById(inputId).value;
+    let data = await api(`/api/projects/${id}/tags`, { method: 'PUT', body });
+    if (ed.pendingCover) {
+      const fd = new FormData();
+      fd.append('cover', ed.pendingCover, ed.pendingCover.name);
+      data = await api(`/api/projects/${id}/cover`, { method: 'PUT', body: fd });
+      ed.pendingCover = null;
+      ed.removeCover = false;
+      revokeCoverUrl();
+    } else if (ed.removeCover && data.project.hasCover) {
+      data = await api(`/api/projects/${id}/cover`, { method: 'DELETE' });
+      ed.removeCover = false;
+    }
+    state.editor.project = data.project;
+    ed.savingTags = false;
+    fillMetaInputs(state.editor.project);
+    toast(t('tagsSaved'));
+    refreshEditor();
+    loadProjects();
+  } catch (e) {
+    ed.savingTags = false;
+    toast(errText(e.code), 'err');
+    renderMeta();
+  }
+}
+
 // ---------------------------------------------------------------- init
 function wireEvents() {
   $('#langBtn').addEventListener('click', toggleLang);
@@ -1951,6 +2106,14 @@ function wireEvents() {
       if (state.editor.project && !$('#editor').classList.contains('hidden')) drawChart();
     }, 150);
   });
+  $('#saveTagsBtn').addEventListener('click', onSaveTags);
+  $('#coverPick').addEventListener('click', () => $('#coverInput').click());
+  $('#coverInput').addEventListener('change', () => {
+    const f = $('#coverInput').files?.[0];
+    $('#coverInput').value = '';
+    if (f) onCoverPicked(f);
+  });
+  $('#coverRemove').addEventListener('click', onCoverRemoveClick);
   $('#dlOrig').addEventListener('click', (e) => {
     if ($('#dlOrig').classList.contains('disabled')) e.preventDefault();
   });

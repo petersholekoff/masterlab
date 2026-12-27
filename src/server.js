@@ -5,16 +5,21 @@ import { existsSync, statSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
 import {
-  ROOT, DATA_DIR, UPLOAD_DIR, REF_DIR, MASTER_DIR, db,
+  ROOT, DATA_DIR, UPLOAD_DIR, REF_DIR, MASTER_DIR, COVER_DIR, db,
   getProject, listProjects, updateProject, deleteProjectRow,
 } from './db.js';
 import {
   authMiddleware, requireAuth, registerHandler, loginHandler, logoutHandler,
 } from './auth.js';
-import { probe } from './audio/analyze.js';
+import { probe, probeTags } from './audio/analyze.js';
 import { fixOriginalName } from './names.js';
 import { PRESETS, sanitizeParams } from './audio/params.js';
+import { normalizeTags, tagsFromSource, embedProjectTags } from './tags.js';
 import { enqueueProject, recoverJobs, removeProjectFiles, queueState, backfillEnvelopes } from './jobs.js';
+
+const COVER_MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+const COVER_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const MAX_COVER_MB = 8;
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -36,7 +41,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'",
+    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'",
   );
   next();
 });
@@ -99,10 +104,28 @@ function projectDTO(p) {
         nativeExt: extname(nativeFile).toLowerCase(),
         nativeBits: nativeBitsFor(p, nativeFile),
         originalBytes: fileSize(join(UPLOAD_DIR, p.original_path)),
-        version: Date.parse(p.updated_at) || Date.now(),
+        // Audio cache-busting only changes when the master audio itself is re-rendered,
+        // not when tags/cover are edited.
+        version: Date.parse(p.master_version || p.updated_at) || Date.now(),
       };
     })() : null,
+    tags: normalizeTags(parseJson(p.tags_json) || {}, p.title),
+    hasCover: !!p.cover_path,
   };
+}
+
+// Re-applies the stored tags (+cover) to the already rendered master files on disk.
+async function retagProjectMasters(p) {
+  if (!p || p.status !== 'done' || !p.master_wav) return;
+  const files = [p.master_wav, p.master_mp3, p.master_native || p.master_wav]
+    .filter(Boolean)
+    .map((f) => join(MASTER_DIR, f));
+  const coverPath = p.cover_path ? join(COVER_DIR, p.cover_path) : null;
+  await embedProjectTags({
+    masterFiles: files,
+    tags: normalizeTags(parseJson(p.tags_json) || {}, p.title),
+    coverPath,
+  });
 }
 
 function nativeBitsFor(p, nativeFile) {
@@ -243,15 +266,18 @@ async function handleCreateProject(req, res) {
   const refName = ref ? fixOriginalName(ref.originalname || 'reference') : null;
   const origBase = basename(originalName || 'song', extname(originalName || '')).trim();
   const title = String(body.title || '').trim().slice(0, 120) || origBase.slice(0, 120) || 'Без заглавие';
+  // Pre-fill the standard tags from the uploaded file (artist, album, genre…) so the
+  // mastered downloads keep the song's metadata.
+  const tags = tagsFromSource(await probeTags(file.path), title);
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO projects (id, user_id, title, original_name, original_path, ref_name, ref_path,
-      meta_json, preset, mode, status, stage, duration, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, ?)
+      meta_json, tags_json, preset, mode, status, stage, duration, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, ?)
   `).run(
     id, req.user.id, title, originalName, file.filename,
     refName, ref ? ref.filename : null,
-    JSON.stringify(info), preset, ref ? 'reference' : 'auto', info.duration, now, now,
+    JSON.stringify(info), JSON.stringify(tags), preset, ref ? 'reference' : 'auto', info.duration, now, now,
   );
   enqueueProject(id);
   res.status(201).json({ project: projectDTO(getProject(id)) });
@@ -295,11 +321,91 @@ app.delete('/api/projects/:id', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- standard tags & cover art ----
+const coverUpload = multer({
+  storage: multer.diskStorage({
+    destination(_req, _file, cb) { cb(null, COVER_DIR); },
+    filename(_req, file, cb) {
+      const ext = extname(file.originalname || '').toLowerCase();
+      cb(null, `${randomUUID()}${COVER_EXTS.includes(ext) ? ext : '.jpg'}`);
+    },
+  }),
+  limits: { fileSize: MAX_COVER_MB * 1024 * 1024, files: 1 },
+  fileFilter(_req, file, cb) {
+    const ok = /^image\/(jpeg|png|webp)$/i.test(file.mimetype || '')
+      && COVER_EXTS.includes(extname(file.originalname || '').toLowerCase());
+    if (!ok) return cb(Object.assign(new Error('bad_cover'), { code: 'bad_cover' }));
+    cb(null, true);
+  },
+});
+
+app.put('/api/projects/:id/tags', requireAuth, async (req, res) => {
+  const p = getOwnedProject(req, res);
+  if (!p) return;
+  if (p.status === 'processing' || p.status === 'queued') return res.status(409).json({ error: 'busy' });
+  const incoming = { ...(parseJson(p.tags_json) || {}), ...(req.body || {}) };
+  const tags = normalizeTags(incoming, p.title);
+  updateProject(p.id, {
+    tags_json: JSON.stringify(tags),
+    title: tags.title,
+    updated_at: new Date().toISOString(),
+  });
+  await retagProjectMasters(getProject(p.id));
+  res.json({ project: projectDTO(getProject(p.id)) });
+});
+
+app.put('/api/projects/:id/cover', requireAuth, (req, res, next) => {
+  coverUpload.single('cover')(req, res, (err) => {
+    if (err) return next(err);
+    handleCoverUpload(req, res).catch(next);
+  });
+});
+
+async function handleCoverUpload(req, res) {
+  const p = getOwnedProject(req, res);
+  if (!p) {
+    if (req.file) await unlink(req.file.path).catch(() => {});
+    return;
+  }
+  if (!req.file) return res.status(400).json({ error: 'bad_cover' });
+  if (p.status === 'processing' || p.status === 'queued') {
+    await unlink(req.file.path).catch(() => {});
+    return res.status(409).json({ error: 'busy' });
+  }
+  const old = p.cover_path;
+  updateProject(p.id, { cover_path: req.file.filename, updated_at: new Date().toISOString() });
+  if (old && old !== req.file.filename) await unlink(join(COVER_DIR, old)).catch(() => {});
+  await retagProjectMasters(getProject(p.id));
+  res.json({ project: projectDTO(getProject(p.id)) });
+}
+
+app.delete('/api/projects/:id/cover', requireAuth, async (req, res) => {
+  const p = getOwnedProject(req, res);
+  if (!p) return;
+  if (p.status === 'processing' || p.status === 'queued') return res.status(409).json({ error: 'busy' });
+  const old = p.cover_path;
+  if (old) {
+    updateProject(p.id, { cover_path: null, updated_at: new Date().toISOString() });
+    await unlink(join(COVER_DIR, old)).catch(() => {});
+    await retagProjectMasters(getProject(p.id));
+  }
+  res.json({ project: projectDTO(getProject(p.id)) });
+});
+
 app.get('/api/projects/:id/audio/:kind', requireAuth, (req, res) => {
   const p = getOwnedProject(req, res);
   if (!p) return;
   const kind = req.params.kind;
   const download = req.query.download === '1';
+  if (kind === 'cover') {
+    if (!p.cover_path) return res.status(404).json({ error: 'not_found' });
+    const cpath = join(COVER_DIR, p.cover_path);
+    if (!existsSync(cpath)) return res.status(404).json({ error: 'file_missing' });
+    const cext = extname(p.cover_path).toLowerCase();
+    res.setHeader('Content-Type', COVER_MIME[cext] || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-cache');
+    return res.sendFile(cpath, (err) => { if (err && !res.headersSent) res.status(500).end(); });
+  }
   let path; let ext; let name;
   if (kind === 'original') {
     path = join(UPLOAD_DIR, p.original_path);
@@ -340,9 +446,12 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, queue: queueState() }
 
 // ---------- errors ----------
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
-app.use((err, _req, res, _next) => {
-  if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'file_too_large' });
+app.use((err, req, res, _next) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ error: /\/cover$/.test(req.path) ? 'cover_too_large' : 'file_too_large' });
+  }
   if (err?.code === 'bad_type') return res.status(400).json({ error: 'bad_type' });
+  if (err?.code === 'bad_cover') return res.status(400).json({ error: 'bad_cover' });
   if (err?.code === 'LIMIT_UNEXPECTED_FILE' || err?.code === 'LIMIT_FILE_COUNT') {
     return res.status(400).json({ error: 'bad_upload' });
   }
