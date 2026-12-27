@@ -249,6 +249,8 @@ const state = {
     downloadHideTimer: null,
     // chart tab: 'wave' | 'tone' | 'level' (waveform is shown by default)
     chartTab: 'wave',
+    // geometry of the time-based chart currently drawn (for the playhead cursor)
+    chartGeom: null,
   },
 };
 
@@ -819,6 +821,7 @@ function closeEditor(silent = false) {
   stopPolling();
   pauseAudio();
   resetProgressUI();
+  ed.chartGeom = null;
   ed.project = null;
   ed.params = null;
   ed.origUrl = ''; ed.masterUrl = '';
@@ -1080,6 +1083,7 @@ function updateSeekUI() {
   }
   $('#curTime').textContent = fmtDur(pos);
   if (dur > 0) $('#durTime').textContent = fmtDur(dur);
+  updateChartCursor();
 }
 
 function startRaf() {
@@ -1132,6 +1136,7 @@ function wireAudio() {
       if (a.src) { try { a.currentTime = Math.min(t, Number.isFinite(a.duration) ? a.duration : t); } catch { /* ignore */ } }
     }
     $('#curTime').textContent = fmtDur(t);
+    updateChartCursor();
   });
   document.addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -1362,9 +1367,31 @@ function drawChart() {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   updateChartTabs();
   const tab = state.editor.chartTab || 'wave';
+  state.editor.chartGeom = null;
+  svg.classList.toggle('seekable', tab !== 'tone');
   if (tab === 'wave') drawWaveChart(svg, p, W, H);
   else if (tab === 'level') drawLevelChart(svg, p, W, H);
   else drawToneChart(svg, p, W, H);
+  updateChartCursor();
+}
+
+// Playhead cursor on the time-based charts (waveform / loudness over time).
+function updateChartCursor() {
+  const geom = state.editor.chartGeom;
+  if (!geom) return;
+  const node = document.getElementById('chartCursor');
+  if (!node) return;
+  const a = activeAudio();
+  const pos = Number(a?.currentTime) || 0;
+  const frac = clamp(pos / geom.span, 0, 1);
+  const x = geom.x0 + frac * (geom.x1 - geom.x0);
+  node.setAttribute('transform', `translate(${x.toFixed(1)},0)`);
+}
+
+function cursorMarkup(top, bottom, x = 0) {
+  return `<g id="chartCursor" pointer-events="none" transform="translate(${x.toFixed(1)},0)">`
+    + `<line x1="0" y1="${top}" x2="0" y2="${bottom}" stroke="#ffffff" stroke-width="1.5" opacity="0.9"/>`
+    + `<path d="M-5 ${top} L5 ${top} L0 ${top + 8} Z" fill="#ffffff" opacity="0.95"/></g>`;
 }
 
 function drawToneChart(svg, p, W, H) {
@@ -1470,6 +1497,8 @@ function drawWaveChart(svg, p, W, H) {
     parts.push(`<rect x="${padL + 5}" y="${(lane.top + 4).toFixed(1)}" width="${labelW.toFixed(1)}" height="15" rx="5" fill="rgba(9,12,22,0.72)"/>`);
     parts.push(`<text x="${padL + 11}" y="${(lane.top + 14.5).toFixed(1)}" font-size="10" font-weight="600" fill="#dbe3f3">${escapeXml(label)}</text>`);
   }
+  parts.push(cursorMarkup(padT, H - padB));
+  state.editor.chartGeom = { x0: padL, x1: W - padR, span, top: padT, bottom: H - padB };
   svg.innerHTML = parts.join('');
 }
 
@@ -1512,6 +1541,8 @@ function drawLevelChart(svg, p, W, H) {
     const note = p.status === 'done' ? t('chartNoData') : t('chartNoMaster');
     parts.push(`<text x="${(padL + plotW / 2).toFixed(1)}" y="${(padT + 16).toFixed(1)}" text-anchor="middle" font-size="11" fill="#8d98b2">${escapeXml(note)}</text>`);
   }
+  parts.push(cursorMarkup(padT, H - padB));
+  state.editor.chartGeom = { x0: padL, x1: W - padR, span, top: padT, bottom: H - padB };
   svg.innerHTML = parts.join('');
 }
 
@@ -1933,6 +1964,48 @@ function wireEvents() {
     });
   }
   wireAudio();
+  wireChartSeek();
+}
+
+// Click / drag on the waveform or loudness chart to seek, like a DAW timeline.
+function wireChartSeek() {
+  const svg = $('#toneChart');
+  if (!svg) return;
+  let dragging = false;
+  const seekFromEvent = (e) => {
+    const geom = state.editor.chartGeom;
+    if (!geom) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const vbW = svg.viewBox?.baseVal?.width || rect.width;
+    const x = ((e.clientX - rect.left) / rect.width) * vbW;
+    const frac = clamp((x - geom.x0) / (geom.x1 - geom.x0), 0, 1);
+    const t = frac * geom.span;
+    for (const a of [audio.orig, audio.master]) {
+      if (a?.src) {
+        try { a.currentTime = Math.min(t, Number.isFinite(a.duration) ? a.duration : t); } catch { /* ignore */ }
+      }
+    }
+    $('#curTime').textContent = fmtDur(t);
+    const seek = $('#seek');
+    if (seek) seek.value = String(Math.round(frac * 1000));
+    updateChartCursor();
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    if (!state.editor.chartGeom) return;
+    dragging = true;
+    try { svg.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    seekFromEvent(e);
+    e.preventDefault();
+  });
+  svg.addEventListener('pointermove', (e) => { if (dragging) seekFromEvent(e); });
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try { svg.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+  };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
 }
 
 async function init() {

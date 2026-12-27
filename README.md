@@ -18,7 +18,7 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **Clipping & distortion monitor** — compares the uploaded song and the master: clipped samples (%), flat-top runs, longest flat top, true peak and peak-to-loudness ratio (PLR) with a Clean / Watch / Distortion verdict. Clipped regions are painted red on the waveform graph.
 - **Output sample rate** — choose the source rate, standard rates (44.1 / 48 kHz) or Hi-Res / lower rates (88.2 / 96 / 192 kHz, 32 / 22.05 kHz). MP3 follows the chosen rate where the format allows it (up to 48 kHz).
 - **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
-- **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. Existing projects get their graph data backfilled automatically on startup.
+- **Graphs for source and master** — three tabs in the editor: waveform lanes shown first (source vs master peaks in dBFS), tonal balance (source / master / target curves) and RMS loudness over time, all drawn locally as SVG without external libraries. The waveform and loudness charts have a moving playhead cursor and work as a timeline: click or drag on them to seek. Existing projects get their graph data backfilled automatically on startup.
 - **Two languages** — Bulgarian and English interface.
 
 ## Quick start
