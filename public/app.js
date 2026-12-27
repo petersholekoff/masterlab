@@ -101,6 +101,8 @@ const I18N = {
     err_network: 'Няма връзка със сървъра.', err_file_missing: 'Файлът липсва на сървъра.', err_bad_upload: 'Нещо не е наред с качването.',
     msg_uploaded: 'Качено! Мастерирането започна…', msg_deleted: 'Проектът е изтрит.', msg_auto: 'Заредени са авто настройките. Натисни „Мастерирай отново“.',
     msg_loginFirst: 'Влез или се регистрирай, за да качваш песни.', msg_renderQueued: 'Мастерирането започна…',
+    uploadingLabel: 'Качване на песента', uploadWait: 'Изчакване на сървъра…',
+    downloading: 'Сваляне', downloadReady: 'Готово', downloadFailed: 'Свалянето не успя — пробвай пак.',
     msg_welcome: 'Добре дошъл в MasterLab!', msg_loggedOut: 'Излезе от профила си.',
   },
   en: {
@@ -181,6 +183,8 @@ const I18N = {
     err_network: 'Cannot reach the server.', err_file_missing: 'The file is missing on the server.', err_bad_upload: 'Something is wrong with the upload.',
     msg_uploaded: 'Uploaded! Mastering has started…', msg_deleted: 'Project deleted.', msg_auto: 'Auto settings loaded. Press “Master again”.',
     msg_loginFirst: 'Log in or sign up to upload songs.', msg_renderQueued: 'Mastering has started…',
+    uploadingLabel: 'Uploading the song', uploadWait: 'Waiting for the server…',
+    downloading: 'Downloading', downloadReady: 'Done', downloadFailed: 'Download failed — please try again.',
     msg_welcome: 'Welcome to MasterLab!', msg_loggedOut: 'You have logged out.',
   },
 };
@@ -203,7 +207,30 @@ const state = {
     version: 0,
     origUrl: '',
     masterUrl: '',
+    // mastering progress bar
+    pct: 0,
+    creepTimer: null,
+    creeping: false,
+    creepStage: null,
+    wasBusy: false,
+    hideStatusTimer: null,
+    // downloads
+    downloading: null,
+    downloadHideTimer: null,
   },
+};
+
+// Progress bar ranges per worker stage: [start %, end %]. The bar creeps inside
+// the current range while a stage is running and snaps forward on stage change.
+const STAGE_RANGE = {
+  queued: [2, 5],
+  analyze: [5, 24],
+  prepare: [5, 12],
+  eq: [24, 52],
+  limit: [52, 82],
+  mp3: [82, 90],
+  measure: [90, 99],
+  done: [100, 100],
 };
 
 function t(key, vars) {
@@ -516,8 +543,16 @@ function uploadProject() {
   updateUploadBtn();
   const prog = $('#uploadProgress');
   const bar = $('#uploadProgressBar');
-  prog.classList.remove('hidden');
-  bar.style.width = '0%';
+  const label = $('#uploadProgressLabel');
+  const pctEl = $('#uploadProgressPct');
+  const setUploadPct = (pct, text) => {
+    bar.style.width = `${pct}%`;
+    pctEl.textContent = `${pct}%`;
+    prog.setAttribute('aria-valuenow', String(pct));
+    if (text) label.textContent = text;
+  };
+  prog.classList.remove('hidden', 'done');
+  setUploadPct(0, `${t('uploadingLabel')} — ${state.upload.file.name}`);
 
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/projects');
@@ -525,14 +560,19 @@ function uploadProject() {
   xhr.upload.onprogress = (e) => {
     if (e.lengthComputable) {
       const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
-      bar.style.width = `${pct}%`;
+      setUploadPct(pct);
       $('#uploadBtn').textContent = `${t('uploading')}… ${pct}%`;
     }
+  };
+  xhr.upload.onload = () => {
+    setUploadPct(100, t('uploadWait'));
+    $('#uploadBtn').textContent = t('uploadWait');
   };
   const finish = () => {
     state.upload.uploading = false;
     prog.classList.add('hidden');
     bar.style.width = '0%';
+    pctEl.textContent = '0%';
     updateUploadBtn();
   };
   xhr.onerror = () => { finish(); toast(t('err_upload'), 'err'); };
@@ -647,7 +687,9 @@ function startPolling() {
       state.editor.project = data.project;
       const p = data.project;
       if (busyStatus(p)) {
-        state.editor.pollTimer = setTimeout(tick, 1100);
+        state.editor.pollTimer = setTimeout(tick, 700);
+        // live stage + progress bar update
+        renderStatus(p, true);
       } else {
         state.editor.pollTimer = null;
         // take server-side params as the working copy and refresh
@@ -664,7 +706,7 @@ function startPolling() {
       state.editor.pollTimer = setTimeout(tick, 2000);
     }
   };
-  state.editor.pollTimer = setTimeout(tick, 600);
+  state.editor.pollTimer = setTimeout(tick, 350);
 }
 
 async function openEditorById(id) {
@@ -683,6 +725,26 @@ const DEFAULT_PARAMS = {
   width: 100, warmth: 0, highpass: 25, curve: [],
 };
 
+function resetProgressUI() {
+  const ed = state.editor;
+  stopCreep();
+  if (ed.hideStatusTimer) { clearTimeout(ed.hideStatusTimer); ed.hideStatusTimer = null; }
+  if (ed.downloadHideTimer) { clearTimeout(ed.downloadHideTimer); ed.downloadHideTimer = null; }
+  ed.pct = 0;
+  ed.wasBusy = false;
+  ed.downloading = null;
+  const status = $('#edStatus');
+  if (status) { status.classList.add('hidden'); status.classList.remove('done'); }
+  const dl = $('#downloadProgress');
+  if (dl) { dl.classList.add('hidden'); dl.classList.remove('done'); }
+  const dlBar = $('#downloadProgressBar');
+  if (dlBar) dlBar.style.width = '0%';
+  const edBar = $('#edProgressBar');
+  if (edBar) edBar.style.width = '0%';
+  const edPct = $('#edStagePct');
+  if (edPct) edPct.textContent = '0%';
+}
+
 function openEditor(project) {
   pauseAudio();
   const ed = state.editor;
@@ -692,6 +754,7 @@ function openEditor(project) {
   ed.autoSwitched = !!project.files;
   ed.origUrl = '';
   ed.masterUrl = '';
+  resetProgressUI();
   audio.orig.pause(); audio.master.pause();
   audio.orig.removeAttribute('src'); audio.orig.load();
   audio.master.removeAttribute('src'); audio.master.load();
@@ -706,6 +769,7 @@ function closeEditor(silent = false) {
   const ed = state.editor;
   stopPolling();
   pauseAudio();
+  resetProgressUI();
   ed.project = null;
   ed.params = null;
   ed.origUrl = ''; ed.masterUrl = '';
@@ -716,6 +780,68 @@ function closeEditor(silent = false) {
   if (!silent) {
     renderProjects();
     $('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+// ---- mastering taskbar
+function setEditorPct(value) {
+  const ed = state.editor;
+  const v = Math.max(0, Math.min(100, value));
+  ed.pct = v;
+  const bar = $('#edProgressBar');
+  if (!bar) return;
+  bar.style.width = `${v.toFixed(1)}%`;
+  $('#edStagePct').textContent = `${Math.round(v)}%`;
+  $('#edStatus').setAttribute('aria-valuenow', String(Math.round(v)));
+}
+
+function stopCreep() {
+  const ed = state.editor;
+  if (ed.creepTimer) { clearInterval(ed.creepTimer); ed.creepTimer = null; }
+  ed.creeping = false;
+  ed.creepStage = null;
+}
+
+function renderStatus(p, busy) {
+  const ed = state.editor;
+  const box = $('#edStatus');
+  if (busy) {
+    ed.wasBusy = true;
+    if (ed.hideStatusTimer) { clearTimeout(ed.hideStatusTimer); ed.hideStatusTimer = null; }
+    box.classList.remove('hidden', 'done');
+    const stage = STAGE_RANGE[p.stage] ? p.stage : 'queued';
+    const range = STAGE_RANGE[stage];
+    $('#edStage').textContent = statusLabel(p);
+    if (ed.creepStage !== stage || !ed.creeping) {
+      const continueFrom = ed.creepStage === stage ? ed.pct : 0;
+      stopCreep();
+      ed.creepStage = stage;
+      ed.creeping = true;
+      setEditorPct(Math.max(continueFrom, range[0]));
+      ed.creepTimer = setInterval(() => {
+        if (!ed.creeping || state.editor.project?.id !== p.id) return;
+        const limit = range[1] - 0.8;
+        if (ed.pct < limit) setEditorPct(Math.min(limit, ed.pct + 0.5));
+      }, 300);
+    } else {
+      setEditorPct(ed.pct);
+    }
+    return;
+  }
+  stopCreep();
+  if (p.status === 'done' && ed.wasBusy) {
+    ed.wasBusy = false;
+    box.classList.remove('hidden');
+    box.classList.add('done');
+    $('#edStage').textContent = t('st_done');
+    setEditorPct(100);
+    if (ed.hideStatusTimer) clearTimeout(ed.hideStatusTimer);
+    ed.hideStatusTimer = setTimeout(() => {
+      ed.hideStatusTimer = null;
+      if (state.editor.project?.id === p.id && !busyStatus(state.editor.project)) box.classList.add('hidden');
+    }, 1400);
+  } else if (!ed.hideStatusTimer) {
+    box.classList.add('hidden');
   }
 }
 
@@ -737,14 +863,8 @@ function refreshEditor() {
   badge.textContent = p.mode === 'reference' ? t('modeRef') : t('modeAuto');
   badge.className = `badge ${p.mode === 'reference' ? 'ref' : ''}`;
 
-  // status / error
-  const status = $('#edStatus');
-  if (busy) {
-    status.classList.remove('hidden');
-    $('#edStage').textContent = statusLabel(p);
-  } else {
-    status.classList.add('hidden');
-  }
+  // status / progress / error
+  renderStatus(p, busy);
   const errBox = $('#edError');
   if (p.status === 'error' && p.error) {
     errBox.textContent = p.error;
@@ -1219,6 +1339,7 @@ async function onRenderClick() {
     const data = await api(`/api/projects/${encodeURIComponent(p.id)}/render`, { method: 'POST', body: params });
     state.editor.project = data.project;
     state.editor.autoSwitched = false;
+    resetProgressUI();
     refreshEditor();
     startPolling();
     toast(t('msg_renderQueued'));
@@ -1240,6 +1361,101 @@ function onAutoClick() {
   syncSliders();
   renderPresetChips();
   toast(t('msg_auto'));
+}
+
+// ---- downloads with progress taskbar
+function safeDownloadName(title, ext) {
+  let base = String(title || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!base) base = 'master';
+  return `${base} - master.${ext}`;
+}
+
+function setDownloadBar(pct, label, done = false) {
+  const box = $('#downloadProgress');
+  box.classList.remove('hidden');
+  box.classList.toggle('done', done);
+  const v = Math.max(0, Math.min(100, pct));
+  box.setAttribute('aria-valuenow', String(Math.round(v)));
+  $('#downloadProgressBar').style.width = `${v.toFixed(1)}%`;
+  $('#downloadProgressPct').textContent = `${Math.round(v)}%`;
+  if (label) $('#downloadProgressLabel').textContent = label;
+}
+
+function hideDownloadBarSoon() {
+  const ed = state.editor;
+  if (ed.downloadHideTimer) clearTimeout(ed.downloadHideTimer);
+  ed.downloadHideTimer = setTimeout(() => {
+    ed.downloadHideTimer = null;
+    if (!ed.downloading) {
+      $('#downloadProgress').classList.add('hidden');
+      $('#downloadProgress').classList.remove('done');
+    }
+  }, 1600);
+}
+
+async function downloadWithProgress(kind) {
+  const p = state.editor.project;
+  const ed = state.editor;
+  if (!p?.files || ed.downloading) return;
+  const id = encodeURIComponent(p.id);
+  const url = kind === 'wav'
+    ? `/api/projects/${id}/audio/master.wav?download=1`
+    : `/api/projects/${id}/audio/master.mp3?download=1`;
+  const ext = kind === 'wav' ? 'wav' : 'mp3';
+  const filename = safeDownloadName(p.title || p.originalName.replace(/\.[^.]+$/, ''), ext);
+  ed.downloading = kind;
+  if (ed.downloadHideTimer) { clearTimeout(ed.downloadHideTimer); ed.downloadHideTimer = null; }
+  const links = [$('#dlWav'), $('#dlMp3')];
+  for (const a of links) a.classList.add('busy');
+  setDownloadBar(0, `${t('downloading')}: ${filename}`);
+  let ok = false;
+  try {
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok || !res.body) throw new Error(`http_${res.status}`);
+    const total = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      const pct = total > 0 ? Math.min(99, (received / total) * 100) : 50;
+      setDownloadBar(pct, `${t('downloading')}: ${filename}`);
+    }
+    const blob = new Blob(chunks, { type: kind === 'wav' ? 'audio/wav' : 'audio/mpeg' });
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
+    ok = true;
+    ed.downloading = null;
+    setDownloadBar(100, `${t('downloadReady')}: ${filename}`, true);
+    hideDownloadBarSoon();
+  } catch (e) {
+    $('#downloadProgress').classList.add('hidden');
+    $('#downloadProgress').classList.remove('done');
+    toast(t('downloadFailed'), 'err');
+    // Fallback: let the browser handle the download directly.
+    const fallback = document.createElement('a');
+    fallback.href = url;
+    fallback.style.display = 'none';
+    document.body.append(fallback);
+    fallback.click();
+    fallback.remove();
+  } finally {
+    if (ok || ed.downloading === kind) ed.downloading = null;
+    for (const a of links) {
+      a.classList.remove('busy');
+      if (a.classList.contains('disabled')) a.setAttribute('aria-disabled', 'true');
+    }
+  }
 }
 
 // ---------------------------------------------------------------- init
@@ -1285,8 +1501,17 @@ function wireEvents() {
   $('#edDelete').addEventListener('click', () => { if (state.editor.project) deleteProject(state.editor.project); });
   $('#renderBtn').addEventListener('click', onRenderClick);
   $('#autoBtn').addEventListener('click', onAutoClick);
-  for (const a of [$('#dlWav'), $('#dlMp3'), $('#dlOrig')]) {
-    a.addEventListener('click', (e) => { if (a.classList.contains('disabled')) e.preventDefault(); });
+  $('#dlOrig').addEventListener('click', (e) => {
+    if ($('#dlOrig').classList.contains('disabled')) e.preventDefault();
+  });
+  for (const [sel, kind] of [['#dlWav', 'wav'], ['#dlMp3', 'mp3']]) {
+    $(sel).addEventListener('click', (e) => {
+      const a = $(sel);
+      if (a.classList.contains('disabled') || state.editor.downloading) { e.preventDefault(); return; }
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      downloadWithProgress(kind);
+    });
   }
   wireAudio();
 }

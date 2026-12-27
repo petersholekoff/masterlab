@@ -71,6 +71,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   outline-offset: 2px;
 }
 button:disabled, .btn.disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.busy { opacity: 0.55; pointer-events: none; }
 .primary {
   background: var(--grad);
   color: #0a0c15;
@@ -209,7 +210,22 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .chip-x { padding: 0.1rem 0.35rem; border-radius: 999px; font-size: 0.72rem; background: rgba(0, 0, 0, 0.3); }
 .chip-x:hover { background: rgba(248, 113, 113, 0.35); }
 .progress { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-bottom: 0.7rem; }
-#uploadProgressBar { height: 100%; width: 0%; background: var(--grad); transition: width 0.2s; }
+#uploadProgressBar, #edProgressBar, #downloadProgressBar {
+  height: 100%; width: 0%; background: var(--grad); border-radius: 999px;
+  transition: width 0.35s ease, background 0.25s;
+}
+.taskbar {
+  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line);
+  border-radius: 10px; padding: 0.55rem 0.75rem 0.6rem; margin-bottom: 0.75rem;
+}
+.taskbar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.7rem; font-size: 0.82rem; margin-bottom: 0.4rem; }
+.taskbar-head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.taskbar-head span:last-child { color: var(--accent-2); font-variant-numeric: tabular-nums; font-weight: 650; flex-shrink: 0; }
+.taskbar .progress { margin-bottom: 0; height: 7px; }
+.taskbar.done .taskbar-head span:first-child { color: var(--ok); }
+.taskbar.done .taskbar-head span:last-child { color: var(--ok); }
+.taskbar.done #downloadProgressBar { background: var(--ok); }
+#downloadProgress { flex-basis: 100%; width: 100%; margin: 0.25rem 0 0; }
 
 .projects-list { display: flex; flex-direction: column; gap: 0.55rem; max-height: 560px; overflow: auto; padding-right: 2px; }
 .project-item {
@@ -242,10 +258,18 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .editor-title h2 { margin: 0 0 0.15rem; font-size: clamp(1.25rem, 2.4vw, 1.7rem); overflow-wrap: anywhere; }
 .editor-head-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .status-bar {
-  display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.85rem; border-radius: 10px;
+  padding: 0.65rem 0.85rem 0.7rem; border-radius: 10px;
   background: rgba(34, 211, 238, 0.08); border: 1px solid rgba(34, 211, 238, 0.3); color: #bdf3fb; font-size: 0.9rem;
   margin-bottom: 0.8rem;
 }
+.status-top { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
+.status-top #edStage { flex: 1; min-width: 0; }
+.status-pct { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent-2); flex-shrink: 0; }
+.status-bar .progress { margin-bottom: 0; height: 7px; background: rgba(34, 211, 238, 0.14); }
+.status-bar.done { background: rgba(52, 211, 153, 0.09); border-color: rgba(52, 211, 153, 0.4); color: #c7f9e4; }
+.status-bar.done .spinner { display: none; }
+.status-bar.done .status-pct { color: var(--ok); }
+.status-bar.done #edProgressBar { background: var(--ok); }
 .spinner {
   width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0;
   border: 2px solid rgba(34, 211, 238, 0.25); border-top-color: var(--accent-2);

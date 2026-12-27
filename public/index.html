@@ -154,7 +154,10 @@
             <select id="upPreset"></select>
           </label>
 
-          <div id="uploadProgress" class="progress hidden"><div id="uploadProgressBar"></div></div>
+          <div id="uploadProgress" class="taskbar hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="taskbar-head"><span id="uploadProgressLabel">Качване…</span><span id="uploadProgressPct">0%</span></div>
+            <div class="progress"><div id="uploadProgressBar"></div></div>
+          </div>
           <button id="uploadBtn" class="primary wide" type="button" disabled data-i18n="uploadBtn">Мастерирай</button>
           <p class="tiny muted" data-i18n="uploadNote">Приемаме MP3, WAV, FLAC, M4A, AAC, OGG, AIFF. Максимум 300 MB.</p>
         </aside>
@@ -184,7 +187,10 @@
           </div>
         </div>
 
-        <div id="edStatus" class="status-bar hidden"><span class="spinner"></span><span id="edStage"></span></div>
+        <div id="edStatus" class="status-bar hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="status-top"><span class="spinner"></span><span id="edStage"></span><span id="edStagePct" class="status-pct">0%</span></div>
+          <div class="progress"><div id="edProgressBar"></div></div>
+        </div>
         <div id="edError" class="error-bar hidden"></div>
 
         <div class="editor-body">
@@ -226,6 +232,10 @@
               <a id="dlWav" class="btn primary" href="#" download data-i18n="dlWav">Свали WAV 24-bit</a>
               <a id="dlMp3" class="btn" href="#" download data-i18n="dlMp3">Свали MP3 320</a>
               <a id="dlOrig" class="btn ghost small" href="#" download data-i18n="dlOrig">Свали оригинала</a>
+              <div id="downloadProgress" class="taskbar hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="taskbar-head"><span id="downloadProgressLabel"></span><span id="downloadProgressPct">0%</span></div>
+                <div class="progress"><div id="downloadProgressBar"></div></div>
+              </div>
             </div>
           </div>
 

@@ -15,6 +15,7 @@ The interface is available in Bulgarian and English (use the `BG / EN` switch in
 - **Projects & history** — project list, re-master with new settings, delete.
 - **Anonymous mode** — works right away without registration (a shared guest workspace); accounts are optional. Run with `MASTERLAB_GUEST=0` to require login.
 - **Ready-to-publish files** — `WAV pcm_s24le` (keeps the source sample rate) + `MP3 320 kbps`; the original is never modified.
+- **Progress taskbars** — live progress bars for uploads, every mastering stage (analysis → EQ/compression → limiter → MP3 → final analysis) and downloads.
 - **Two languages** — Bulgarian and English interface.
 
 ## Quick start
